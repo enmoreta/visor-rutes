@@ -1,23 +1,20 @@
 # Visor de rutes
 
-Webapp local (Blazor Server, .NET 10) per veure sobre un mapa totes les rutes d'una carpeta de l'ordinador. Està pensada per a l'exportació de Strava (`G:\strava`), però serveix per a qualsevol carpeta amb fitxers GPX, TCX o FIT, comprimits (`.gz`) o no. També busca a les subcarpetes.
+Web per veure sobre un mapa les rutes que tens a l'ordinador: https://enmoreta.github.io/visor-rutes/
 
-## Engegar-lo
-
-```powershell
-dotnet run --project C:\Codi\VisorRutes
-```
-
-I obrir http://localhost:5256. Per aturar-lo, Ctrl+C.
+Obre fitxers GPX, TCX o FIT, comprimits (`.gz`) o no, d'un en un o una carpeta sencera. També s'hi poden arrossegar.
 
 ## Què s'hi pot fer
 
-- Veure totes les rutes alhora, amb un color per tipus d'activitat. On es passa més sovint, el color és més intens.
-- Filtrar pel nom, les dates, el tipus o pel tros de mapa que es veu.
-- Clicar una ruta, a la llista o al mapa, per veure'n les dades i el perfil. En passar el ratolí pel perfil, el punt es mou pel mapa.
+- Veure la ruta al mapa amb la distància, la pujada, el temps i el perfil. En passar el ratolí pel perfil, el punt es mou pel mapa.
+- Obrir moltes rutes alhora i filtrar-les pel nom, les dates, el tipus o pel tros de mapa que es veu.
+- Obrir la carpeta d'una exportació de Strava: agafa els noms i les xifres d'`activities.csv`. Amb milers d'activitats triga uns minuts.
 - Canviar el mapa de fons: OpenStreetMap, o el topogràfic i la foto aèria de l'ICGC.
-- Canviar de carpeta a dalt a l'esquerra. L'app recorda l'última. **Actualitza** la torna a llegir.
 
 ## Privacitat
 
-Les rutes no surten de l'ordinador, i l'app només es pot obrir des del mateix ordinador. L'única cosa que va a internet és la petició de les imatges del mapa (i de la llibreria Leaflet): el servidor del mapa sap quina zona es mira, però no les rutes.
+Els fitxers es llegeixen dins del navegador i no s'envien enlloc. En tancar la pàgina no en queda res. A internet només s'hi demanen les imatges del mapa i la llibreria Leaflet: el servidor del mapa sap quina zona es mira, però no la ruta.
+
+## Desenvolupament
+
+Blazor WebAssembly, .NET 10. Per provar-ho, `dotnet run` i obrir http://localhost:5256. Cada push a `main` la publica a GitHub Pages.

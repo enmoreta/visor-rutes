@@ -1,0 +1,297 @@
+@page "/"
+@implements IAsyncDisposable
+@inject Biblioteca Biblioteca
+@inject IJSRuntime JS
+
+<PageTitle>Visor de rutes</PageTitle>
+
+<div class="visor">
+    <aside>
+        <header>
+            <h1>Visor de rutes</h1>
+            <div class="obrir">
+                <label class="boto principal">Obre fitxers
+                    <input type="file" id="tria-fitxers" multiple disabled="@Biblioteca.Carregant" />
+                </label>
+                <label class="boto">Obre una carpeta
+                    <input type="file" id="tria-carpeta" webkitdirectory disabled="@Biblioteca.Carregant" />
+                </label>
+                @if (Biblioteca.Rutes.Count > 0 && !Biblioteca.Carregant)
+                {
+                    <button class="enllac" @onclick="Buidar">Buida</button>
+                }
+            </div>
+            <p class="nota">GPX, TCX o FIT, també comprimits (.gz). Els fitxers no surten del teu ordinador.</p>
+            @if (avis != null)
+            {
+                <p class="avis" role="alert">@avis</p>
+            }
+            @if (Biblioteca.Carregant)
+            {
+                <progress max="@Math.Max(1, Biblioteca.Total)" value="@Biblioteca.Fets"></progress>
+                <p class="nota">Llegint fitxers: @Biblioteca.Fets de @Biblioteca.Total</p>
+            }
+        </header>
+
+        @if (Biblioteca.Rutes.Count > 1)
+        {
+            <section class="filtres">
+                <input type="search" @bind="text" @bind:event="oninput" @bind:after="Filtrar" placeholder="Cerca pel nom" aria-label="Cerca pel nom" />
+                <div class="fila">
+                    <label>Des de <input type="date" @bind="desDe" @bind:after="Filtrar" /></label>
+                    <label>Fins a <input type="date" @bind="finsA" @bind:after="Filtrar" /></label>
+                </div>
+                <div class="tipus">
+                    @foreach (var (tipus, quantes) in tipusPresents)
+                    {
+                        <button class="@(tipusTriats.Contains(tipus) ? "triat" : "")" aria-pressed="@(tipusTriats.Contains(tipus) ? "true" : "false")"
+                                style="--color:@Tipus.Color(tipus)" @onclick="() => CanviarTipus(tipus)">@Tipus.Nom(tipus) <small>@quantes</small></button>
+                    }
+                </div>
+                <label class="casella">
+                    <input type="checkbox" @bind="nomesZona" @bind:after="Filtrar" /> Només les que passen pel tros de mapa que es veu
+                </label>
+                <div class="fila">
+                    <label>Ordre
+                        <select @bind="ordre" @bind:after="Filtrar">
+                            <option value="data">Més recents</option>
+                            <option value="antigues">Més antigues</option>
+                            <option value="metres">Més llargues</option>
+                            <option value="pujada">Més pujada</option>
+                        </select>
+                    </label>
+                    @if (HiHaFiltres)
+                    {
+                        <button class="enllac" @onclick="TreureFiltres">Treu els filtres</button>
+                    }
+                </div>
+            </section>
+
+            <p class="resum"><b>@visibles.Count.ToString("N0")</b> rutes · @((visibles.Sum(r => r.Metres) / 1000).ToString("N0")) km · +@visibles.Sum(r => r.Pujada ?? 0).ToString("N0") m</p>
+        }
+
+        <div class="llista" id="llista">
+            <Virtualize Items="visibles" ItemSize="AltFila" Context="r">
+                <button class="ruta @(r.Id == triada?.Id ? "triada" : "")" style="--color:@Tipus.Color(r.Tipus)" @key="r.Id" @onclick="() => Triar(r, true)">
+                    <span class="nom" title="@r.Nom">@r.Nom</span>
+                    <span class="xifres">@(r.Data?.ToString("dd/MM/yyyy") ?? "Sense data") · @Km(r)@(r.Pujada is { } p ? $" · +{p:N0} m" : "")</span>
+                </button>
+            </Virtualize>
+            @if (visibles.Count == 0 && !Biblioteca.Carregant)
+            {
+                <p class="nota buit">@(Biblioteca.Rutes.Count == 0 ? "Obre un fitxer, o arrossega'l aquí, per veure la ruta al mapa." : "Cap ruta compleix els filtres.")</p>
+            }
+        </div>
+
+        @if (Biblioteca.SenseTracat > 0 || Biblioteca.Errors.Count > 0)
+        {
+            <footer>
+                @if (Biblioteca.SenseTracat > 0)
+                {
+                    <p>Fitxers sense recorregut (sense GPS): @Biblioteca.SenseTracat</p>
+                }
+                @if (Biblioteca.Errors.Count > 0)
+                {
+                    <details>
+                        <summary>Fitxers que no s'han pogut llegir: @Biblioteca.Errors.Count</summary>
+                        <ul>@foreach (var e in Biblioteca.Errors) { <li>@e</li> }</ul>
+                    </details>
+                }
+            </footer>
+        }
+    </aside>
+
+    <main>
+        <div id="mapa"></div>
+        <section class="fitxa" hidden="@(triada == null)">
+            @if (triada is { } t)
+            {
+                <div class="titol">
+                    <h2>@t.Nom</h2>
+                    <button class="enllac" @onclick="Destriar">Tanca</button>
+                </div>
+                <p>@Tipus.Nom(t.Tipus) · @(t.Data?.ToString("d MMMM yyyy, H:mm") ?? "Sense data") · <b>@Km(t)</b>@if (t.Pujada is { } p) { <text> · <b>+@p.ToString("N0") m</b></text> }@if (t.Temps is { } h) { <text> · <b>@((int)h.TotalHours):@h.ToString("mm\\:ss")</b></text> }</p>
+                <p class="nota">@t.Fitxer</p>
+            }
+            <div id="perfil"></div>
+        </section>
+    </main>
+</div>
+
+@code {
+    private const int AltFila = 56;
+
+    private string text = "", ordre = "data";
+    private DateOnly? desDe, finsA;
+    private bool nomesZona;
+    private readonly HashSet<string> tipusTriats = [];
+    private List<(string Tipus, int Quantes)> tipusPresents = [];
+    private List<Ruta> visibles = [];
+    private Ruta? triada;
+    private Zona? zona;
+
+    private IJSObjectReference? mapa;
+    private DotNetObjectReference<Home>? jo;
+    private bool filtrePendent;
+    private string? avis;
+
+    private bool HiHaFiltres => text != "" || desDe != null || finsA != null || nomesZona || tipusTriats.Count > 0;
+
+    protected override async Task OnAfterRenderAsync(bool primer)
+    {
+        if (primer)
+        {
+            jo = DotNetObjectReference.Create(this);
+            var modul = await JS.InvokeAsync<IJSObjectReference>("import", "./mapa.js");
+            await modul.InvokeVoidAsync("iniciar", jo);
+            mapa = modul;
+        }
+        if (mapa != null && filtrePendent)
+        {
+            filtrePendent = false;
+            await mapa.InvokeVoidAsync("filtrar", visibles.Select(r => r.Id));
+        }
+    }
+
+    /// <summary>Arriben fitxers, triats o arrossegats.</summary>
+    [JSInvokable]
+    public async Task Obrir(FitxerObert[] fitxers)
+    {
+        if (mapa == null || Biblioteca.Carregant) return;
+        avis = null;
+        var dibuixades = Biblioteca.Rutes.Count;
+        var noves = await Biblioteca.Afegir(fitxers, mapa, Progres);
+        await Progres();
+
+        if (noves.Count == 1) await Triar(noves[0], true);
+        else if (noves.Count > 1)
+        {
+            await Destriar();
+            await mapa.InvokeVoidAsync("enquadrar", noves.Select(r => r.Id));
+        }
+        else if (!fitxers.Any(f => Lector.Format(f.Cami) != null)) avis = "Aquí no hi ha cap fitxer GPX, TCX o FIT.";
+        else if (Biblioteca.Total == 0) avis = "Aquests fitxers ja estan oberts.";
+        else avis = "Aquests fitxers no tenen cap ruta que es pugui mostrar.";
+        StateHasChanged();
+
+        // Les rutes van sortint al mapa a mesura que es llegeixen
+        async Task Progres()
+        {
+            var rutes = Biblioteca.Rutes;
+            if (rutes.Count > dibuixades)
+            {
+                var tros = rutes.Skip(dibuixades).Select(r => new { id = r.Id, nom = r.Nom, color = Tipus.Color(r.Tipus), trams = r.Trams }).ToList();
+                dibuixades = rutes.Count;
+                await mapa.InvokeVoidAsync("afegir", tros);
+                tipusPresents = [.. rutes.CountBy(r => r.Tipus).OrderByDescending(t => t.Value).Select(t => (t.Key, t.Value))];
+                Filtrar();
+            }
+            StateHasChanged();
+        }
+    }
+
+    private async Task Buidar()
+    {
+        Biblioteca.Buidar();
+        triada = null;
+        avis = null;
+        tipusPresents = [];
+        TreureFiltres();
+        if (mapa != null) await mapa.InvokeVoidAsync("buidar");
+    }
+
+    private void Filtrar()
+    {
+        var r = Biblioteca.Rutes.Where(r =>
+            (tipusTriats.Count == 0 || tipusTriats.Contains(r.Tipus))
+            && (desDe == null || r.Data >= desDe.Value.ToDateTime(default))
+            && (finsA == null || r.Data < finsA.Value.AddDays(1).ToDateTime(default))
+            && (text == "" || Conte(r.Nom, text.Trim()))
+            && (!nomesZona || zona is not { } z || Geo.Passa(r, z)));
+        visibles = [.. ordre switch
+        {
+            "antigues" => r.OrderBy(x => x.Data ?? DateTime.MaxValue),
+            "metres" => r.OrderByDescending(x => x.Metres),
+            "pujada" => r.OrderByDescending(x => x.Pujada ?? 0),
+            _ => r.OrderByDescending(x => x.Data ?? DateTime.MinValue),
+        }];
+        filtrePendent = true;
+    }
+
+    // Sense tenir en compte majúscules ni accents
+    private static bool Conte(string nom, string tros) =>
+        System.Globalization.CultureInfo.InvariantCulture.CompareInfo.IndexOf(nom, tros,
+            System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0;
+
+    private void CanviarTipus(string t)
+    {
+        if (!tipusTriats.Remove(t)) tipusTriats.Add(t);
+        Filtrar();
+    }
+
+    private void TreureFiltres()
+    {
+        text = "";
+        desDe = finsA = null;
+        nomesZona = false;
+        tipusTriats.Clear();
+        Filtrar();
+    }
+
+    private async Task Triar(Ruta r, bool enquadrar)
+    {
+        if (mapa == null) return;
+        triada = r;
+        await mapa.InvokeVoidAsync("triar", r.Id, enquadrar);
+        Tracat t;
+        try { t = await Biblioteca.Sencera(r, mapa); }
+        catch (JSException)
+        {
+            // El fitxer s'ha esborrat o ha canviat des que es va obrir
+            avis = $"Ja no es pot llegir «{r.Fitxer}». Torna'l a obrir.";
+            return;
+        }
+        if (triada != r) return;
+
+        // Cada punt: lat, lon, metres des de la sortida, altitud (o null)
+        double metres = 0;
+        await mapa.InvokeVoidAsync("detall", r.Id, t.Trams.Select(tram => tram.Select((p, i) =>
+        {
+            if (i > 0) metres += Geo.Metres(tram[i - 1], p);
+            return new double?[] { Math.Round(p.Lat, 6), Math.Round(p.Lon, 6), Math.Round(metres), p.Ele is { } e ? Math.Round(e, 1) : null };
+        }).ToArray()).ToArray());
+    }
+
+    private async Task Destriar()
+    {
+        triada = null;
+        if (mapa != null) await mapa.InvokeVoidAsync("destriar");
+    }
+
+    [JSInvokable]
+    public async Task ClicAlMapa(int id)
+    {
+        if (Biblioteca.Rutes.FirstOrDefault(r => r.Id == id) is not { } ruta) return;
+        await Triar(ruta, false);
+        StateHasChanged();
+        var fila = visibles.FindIndex(r => r.Id == id);
+        if (fila >= 0 && mapa != null) await mapa.InvokeVoidAsync("mostrarFila", fila * AltFila);
+    }
+
+    [JSInvokable]
+    public void ZonaVista(double sud, double oest, double nord, double est)
+    {
+        zona = new Zona(sud, oest, nord, est);
+        if (!nomesZona) return;
+        Filtrar();
+        StateHasChanged();
+    }
+
+    private static string Km(Ruta r) => $"{r.Metres / 1000:N2} km";
+
+    public async ValueTask DisposeAsync()
+    {
+        if (mapa != null) await mapa.DisposeAsync();
+        jo?.Dispose();
+    }
+}

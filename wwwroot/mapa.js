@@ -1,10 +1,11 @@
-// El mapa i el perfil. La llista i els filtres són a Components/Pages/Home.razor.
+// El mapa, el perfil i els fitxers que s'obren. La llista i els filtres són a Pages/Home.razor.
 const ICGC = "https://geoserveis.icgc.cat/servei/catalunya/mapa-base/wmts";
 const creditIcgc = '&copy; <a href="https://www.icgc.cat">ICGC</a>';
 
 let mapa, dotnet, capa, capaTriada, marcador, llenç, damunt;
 let linies = new Map();      // id → { linia, color }
-let triada = null, peticio = 0, enquadratInicial = false;
+let perEnquadrar = false;
+const fitxers = [];           // els File oberts; el número de cada ruta és la posició aquí
 
 export function iniciar(ref) {
   dotnet = ref;
@@ -31,6 +32,49 @@ export function iniciar(ref) {
   mapa.on("moveend", enviarZona);
   new ResizeObserver(() => mapa.invalidateSize()).observe(document.getElementById("mapa"));
   enviarZona();
+
+  for (const id of ["tria-fitxers", "tria-carpeta"]) {
+    const input = document.getElementById(id);
+    input.addEventListener("change", () => {
+      obrir([...input.files].map((f) => [f.webkitRelativePath || f.name, f]));
+      input.value = "";               // per poder tornar a triar el mateix
+    });
+  }
+  document.addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("arrossegant"); });
+  document.addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("arrossegant"); });
+  document.addEventListener("drop", async (e) => {
+    e.preventDefault();
+    document.body.classList.remove("arrossegant");
+    // S'han d'agafar totes abans del primer await: després el navegador les buida
+    const entrades = [...e.dataTransfer.items].map((i) => i.webkitGetAsEntry?.()).filter(Boolean);
+    const trobats = [];
+    for (const entrada of entrades) await recorrer(entrada, trobats);
+    if (trobats.length) obrir(trobats);
+  });
+}
+
+async function recorrer(entrada, trobats) {
+  if (entrada.isFile) {
+    trobats.push([entrada.fullPath.slice(1), await new Promise((be, mal) => entrada.file(be, mal))]);
+    return;
+  }
+  const lector = entrada.createReader();
+  // readEntries en dona com a molt 100 cada vegada
+  for (;;) {
+    const tros = await new Promise((be, mal) => lector.readEntries(be, mal));
+    if (!tros.length) return;
+    for (const e of tros) await recorrer(e, trobats);
+  }
+}
+
+function obrir(nous) {
+  // De les carpetes grans (l'exportació de Strava porta fotos) només interessa això
+  const utils = nous.filter(([cami]) => /\.(gpx|tcx|fit)(\.gz)?$|(^|\/)activities\.csv$/i.test(cami));
+  dotnet.invokeMethodAsync("Obrir", utils.map(([cami, f]) => ({ num: fitxers.push(f) - 1, cami, mida: f.size })));
+}
+
+export async function llegirFitxer(num) {
+  return new Uint8Array(await fitxers[num].arrayBuffer());
 }
 
 function enviarZona() {
@@ -38,11 +82,8 @@ function enviarZona() {
   dotnet.invokeMethodAsync("ZonaVista", b.getSouth(), b.getWest(), b.getNorth(), b.getEast());
 }
 
-export async function carregar(visibles) {
-  const rutes = await (await fetch("api/tracats")).json();
-  destriar();
-  capa.clearLayers();
-  linies = new Map(rutes.map((r) => {
+export function afegir(rutes) {
+  for (const r of rutes) {
     const punts = r.trams.map((t) => {
       const p = [];
       for (let i = 0; i < t.length; i += 2) p.push([t[i] / 1e5, t[i + 1] / 1e5]);
@@ -53,10 +94,15 @@ export async function carregar(visibles) {
     const nom = document.createElement("span");
     nom.textContent = r.nom;
     linia.bindTooltip(nom, { sticky: true });
-    return [r.id, { linia, color: r.color }];
-  }));
-  filtrar(visibles);
-  if (!enquadratInicial && visibles.length) { enquadratInicial = true; enquadrarHabitual(visibles); }
+    linies.set(r.id, { linia, color: r.color });
+  }
+}
+
+export function buidar() {
+  destriar();
+  capa.clearLayers();
+  linies.clear();
+  fitxers.fill(null);                 // les posicions no es reaprofiten
 }
 
 export function filtrar(visibles) {
@@ -68,7 +114,7 @@ export function filtrar(visibles) {
 }
 
 // Una sola ruta feta de viatge obligaria a veure mig món: s'enquadra on n'hi ha més
-function enquadrarHabitual(ids) {
+export function enquadrar(ids) {
   const centres = ids.map((id) => linies.get(id).linia.getBounds().getCenter());
   const mig = (v) => v.sort((a, b) => a - b)[v.length >> 1];
   const lat = mig(centres.map((c) => c.lat)), lon = mig(centres.map((c) => c.lng));
@@ -79,21 +125,17 @@ function enquadrarHabitual(ids) {
   mapa.fitBounds(zona, { maxZoom: 14 });
 }
 
-export async function triar(id, enquadrar) {
-  const { linia, color } = linies.get(id) ?? {};
-  if (!linia) return;
+export function triar(id, enquadrar) {
   destriar();
-  triada = id;
   mapa.getContainer().classList.add("amb-triada");
-  const meva = ++peticio;
-  if (enquadrar) mapa.fitBounds(linia.getBounds(), { padding: [40, 40], maxZoom: 17 });
+  perEnquadrar = enquadrar;
+  if (enquadrar) mapa.fitBounds(linies.get(id).linia.getBounds(), { padding: [40, 40], maxZoom: 17 });
+}
 
-  const resposta = await fetch(`api/tracats/${id}`);
-  if (meva !== peticio) return;       // mentrestant se n'ha triat una altra
-  if (!resposta.ok) { document.getElementById("perfil").textContent = "No s'ha pogut llegir el fitxer."; return; }
-  const trams = await resposta.json();
-  if (meva !== peticio) return;
-
+export function detall(id, trams) {
+  destriar();
+  mapa.getContainer().classList.add("amb-triada");
+  const { color } = linies.get(id);
   const punts = trams.map((t) => t.map((p) => [p[0], p[1]]));
   capaTriada.addLayer(L.polyline(punts, { color: "#fff", weight: 8, opacity: 0.95, interactive: false, renderer: damunt }));
   capaTriada.addLayer(L.polyline(punts, { color, weight: 4, opacity: 1, interactive: false, renderer: damunt }));
@@ -101,11 +143,13 @@ export async function triar(id, enquadrar) {
   extrem(punts.at(-1).at(-1), "#212529", "Arribada");
   extrem(punts[0][0], "#2b8a3e", "Sortida");
   dibuixarPerfil(trams.flat().filter((p) => p[3] != null), color);
+
+  // La fitxa i el perfil han fet el mapa més petit
+  mapa.invalidateSize({ pan: false });
+  if (perEnquadrar) mapa.fitBounds(linies.get(id).linia.getBounds(), { padding: [40, 40], maxZoom: 17 });
 }
 
 export function destriar() {
-  peticio++;
-  triada = null;
   marcador = null;
   capaTriada.clearLayers();
   mapa.getContainer().classList.remove("amb-triada");

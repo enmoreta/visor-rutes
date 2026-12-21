@@ -8,13 +8,10 @@ public sealed record FitxaStrava(string Nom, string Tipus, DateTime? Data, doubl
 /// <summary>L'activities.csv de l'exportació de Strava: el nom, el tipus i les xifres de cada fitxer.</summary>
 public static class IndexStrava
 {
-    public static Dictionary<string, FitxaStrava> Llegir(string carpeta)
+    public static Dictionary<string, FitxaStrava> Llegir(string csv)
     {
         var index = new Dictionary<string, FitxaStrava>(StringComparer.OrdinalIgnoreCase);
-        var cami = Path.Combine(carpeta, "activities.csv");
-        if (!File.Exists(cami)) return index;
-
-        var files = Csv(File.ReadAllText(cami));
+        var files = Csv(csv.TrimStart('\ufeff'));
         if (files.Count == 0) return index;
         // Hi ha columnes repetides: «Distance» surt primer en km i després en metres
         var cap = files[0];

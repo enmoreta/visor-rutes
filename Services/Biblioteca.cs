@@ -1,138 +1,102 @@
-using System.Text.Json;
+using System.Diagnostics;
+using System.Text;
+using Microsoft.JSInterop;
 using VisorRutes.Models;
 
 namespace VisorRutes.Services;
 
-/// <summary>Les rutes de la carpeta triada. N'hi ha una de sola per a tota l'app.</summary>
-public sealed class Biblioteca(IConfiguration config, IWebHostEnvironment entorn, ILogger<Biblioteca> log)
+/// <summary>Un fitxer que l'usuari ha obert. El contingut es queda al navegador i es demana pel número.</summary>
+public sealed record FitxerObert(int Num, string Cami, long Mida);
+
+/// <summary>Les rutes obertes. Tot passa dins del navegador: els fitxers no s'envien enlloc.</summary>
+public sealed class Biblioteca
 {
     private const double ToleranciaMetres = 5;
-    private readonly Lock pany = new();
-    private readonly string fitxerConfig = Path.Combine(entorn.ContentRootPath, "dades", "configuracio.json");
-    private bool iniciada;
+    private readonly List<Ruta> rutes = [];
+    private readonly HashSet<(string, long)> oberts = [];
 
-    public string Carpeta { get; private set; } = "";
-    public IReadOnlyList<Ruta> Rutes { get; private set; } = [];
-    public IReadOnlyList<string> Errors { get; private set; } = [];
+    public IReadOnlyList<Ruta> Rutes => rutes;
+    public List<string> Errors { get; } = [];
     public int SenseTracat { get; private set; }
-    public int Versio { get; private set; }
     public bool Carregant { get; private set; }
     public int Fets { get; private set; }
     public int Total { get; private set; }
-    public string? Avis { get; private set; }
 
-    public event Action? Canvi;
-
-    /// <summary>Carrega la carpeta de l'última vegada, si encara no s'ha fet.</summary>
-    public void Iniciar()
+    /// <summary>Llegeix els fitxers i n'afegeix les rutes. Torna les noves.</summary>
+    public async Task<List<Ruta>> Afegir(IReadOnlyList<FitxerObert> fitxers, IJSObjectReference js, Func<Task> progres)
     {
-        lock (pany)
-        {
-            if (iniciada) return;
-            iniciada = true;
-        }
-        string? desada = null;
+        List<Ruta> noves = [];
+        if (Carregant) return noves;
+        Carregant = true;
+        Errors.Clear();
+        SenseTracat = 0;
         try
         {
-            if (File.Exists(fitxerConfig)) desada = JsonSerializer.Deserialize<Configuracio>(File.ReadAllText(fitxerConfig))?.Carpeta;
+            // L'índex de Strava pot ser dins d'una subcarpeta de la que s'ha obert
+            Dictionary<string, FitxaStrava> index = [];
+            var arrel = "";
+            if (fitxers.FirstOrDefault(f => Path.GetFileName(f.Cami).Equals("activities.csv", StringComparison.OrdinalIgnoreCase)) is { } csv)
+            {
+                arrel = csv.Cami[..^"activities.csv".Length];
+                index = IndexStrava.Llegir(Encoding.UTF8.GetString(await Bytes(js, csv.Num)));
+            }
+
+            var perLlegir = fitxers.Where(f => Lector.Format(f.Cami) != null && oberts.Add((f.Cami, f.Mida))).ToList();
+            (Fets, Total) = (0, perLlegir.Count);
+            await progres();
+            var rellotge = Stopwatch.StartNew();
+            foreach (var f in perLlegir)
+            {
+                try
+                {
+                    var relatiu = f.Cami.StartsWith(arrel) ? f.Cami[arrel.Length..] : f.Cami;
+                    if (Fer(f, Lector.Llegir(f.Cami, await Bytes(js, f.Num)), index.GetValueOrDefault(relatiu)) is { } ruta)
+                    {
+                        rutes.Add(ruta);
+                        noves.Add(ruta);
+                    }
+                    else SenseTracat++;
+                }
+                catch (Exception e)
+                {
+                    Errors.Add($"{f.Cami}: {e.Message}");
+                    oberts.Remove((f.Cami, f.Mida));
+                }
+                Fets++;
+                // Només hi ha un fil: de tant en tant cal deixar que la pantalla es refresqui
+                if (rellotge.ElapsedMilliseconds < 250) continue;
+                await progres();
+                await Task.Delay(1);
+                rellotge.Restart();
+            }
         }
-        catch (Exception e) when (e is JsonException or IOException) { log.LogWarning(e, "No s'ha pogut llegir la configuració"); }
-        Obrir(desada ?? config["Carpeta"] ?? "");
+        finally { Carregant = false; }
+        return noves;
     }
 
-    public void Obrir(string carpeta)
+    public void Buidar()
     {
-        carpeta = carpeta.Trim().Trim('"');
-        lock (pany)
-        {
-            if (Carregant) return;
-            if (!Directory.Exists(carpeta))
-            {
-                Avis = carpeta == "" ? "Escriu la carpeta on tens les rutes." : $"No trobo la carpeta «{carpeta}».";
-                if (Carpeta == "") Carpeta = carpeta;
-            }
-            else
-            {
-                Avis = null;
-                Carpeta = carpeta;
-                Carregant = true;
-                Fets = Total = 0;
-            }
-        }
-        Canvi?.Invoke();
-        if (Carregant) _ = Task.Run(() => Carregar(carpeta));
+        rutes.Clear();
+        oberts.Clear();
+        Errors.Clear();
+        SenseTracat = 0;
     }
 
     /// <summary>Torna a llegir el fitxer d'una ruta, amb tots els punts.</summary>
-    public Tracat? Sencera(int id)
-    {
-        var (rutes, carpeta) = (Rutes, Carpeta);
-        return id >= 0 && id < rutes.Count ? Lector.Llegir(Path.Combine(carpeta, rutes[id].Fitxer)) : null;
-    }
+    public static async Task<Tracat> Sencera(Ruta r, IJSObjectReference js) => Lector.Llegir(r.Fitxer, await Bytes(js, r.Id));
 
-    private void Carregar(string carpeta)
-    {
-        try
-        {
-            var opcions = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
-            var fitxers = Directory.EnumerateFiles(carpeta, "*", opcions).Where(f => Lector.Format(f) != null).ToList();
-            Total = fitxers.Count;
-            Canvi?.Invoke();
+    private static ValueTask<byte[]> Bytes(IJSObjectReference js, int num) => js.InvokeAsync<byte[]>("llegirFitxer", num);
 
-            var index = IndexStrava.Llegir(carpeta);
-            List<Ruta> rutes = [];
-            List<string> errors = [];
-            int fets = 0, sense = 0;
-            Parallel.ForEach(fitxers, cami =>
-            {
-                var relatiu = Path.GetRelativePath(carpeta, cami).Replace('\\', '/');
-                Ruta? ruta = null;
-                string? error = null;
-                try { ruta = Fer(relatiu, Lector.Llegir(cami), index.GetValueOrDefault(relatiu)); }
-                catch (Exception e) { error = $"{relatiu}: {e.Message}"; }
-
-                lock (rutes)
-                {
-                    if (ruta != null) rutes.Add(ruta);
-                    else if (error != null) errors.Add(error);
-                    else sense++;
-                    Fets = ++fets;
-                }
-                if (fets % 100 == 0) Canvi?.Invoke();
-            });
-
-            rutes = [.. rutes.OrderByDescending(r => r.Data ?? DateTime.MinValue).ThenBy(r => r.Fitxer)];
-            for (var i = 0; i < rutes.Count; i++) rutes[i].Id = i;
-            Rutes = rutes;
-            Errors = [.. errors.Order()];
-            SenseTracat = sense;
-            Versio++;
-
-            Directory.CreateDirectory(Path.GetDirectoryName(fitxerConfig)!);
-            File.WriteAllText(fitxerConfig, JsonSerializer.Serialize(new Configuracio(carpeta)));
-        }
-        catch (Exception e)
-        {
-            log.LogError(e, "Error carregant la carpeta");
-            Avis = $"No s'ha pogut carregar la carpeta: {e.Message}";
-        }
-        finally
-        {
-            Carregant = false;
-            Canvi?.Invoke();
-        }
-    }
-
-    private static Ruta? Fer(string relatiu, Tracat t, FitxaStrava? fitxa)
+    private static Ruta? Fer(FitxerObert f, Tracat t, FitxaStrava? fitxa)
     {
         if (t.Trams.Count == 0) return null;
         var punts = t.Trams.SelectMany(x => x).ToList();
         DateTime? inici = punts[0].Hora, final = punts[^1].Hora;
-        var nom = fitxa?.Nom is { Length: > 0 } n ? n : t.Nom is { Length: > 0 } m ? m : Path.GetFileName(relatiu);
         return new Ruta
         {
-            Fitxer = relatiu,
-            Nom = nom,
+            Id = f.Num,
+            Fitxer = f.Cami,
+            Nom = fitxa?.Nom is { Length: > 0 } n ? n : t.Nom is { Length: > 0 } m ? m : Path.GetFileName(f.Cami),
             Tipus = Tipus.Normalitzar(fitxa?.Tipus is { Length: > 0 } tipus ? tipus : t.Tipus),
             Data = fitxa?.Data ?? inici?.ToLocalTime(),
             Metres = fitxa?.Metres is > 0 and var metres ? metres : Geo.Llargada(t),
@@ -143,6 +107,4 @@ public sealed class Biblioteca(IConfiguration config, IWebHostEnvironment entorn
                 .SelectMany(p => new[] { (int)Math.Round(p.Lat * 1e5), (int)Math.Round(p.Lon * 1e5) }).ToArray())],
         };
     }
-
-    private sealed record Configuracio(string Carpeta);
 }

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="ca">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Visor de rutes</title>
+    <meta name="description" content="Obre fitxers GPX, TCX o FIT del teu ordinador i mira'n la ruta sobre un mapa. Els fitxers no es pugen enlloc." />
+    <base href="/" />
+    <script>
+        // A GitHub Pages l'app viu a /<repositori>/
+        if (location.hostname.endsWith("github.io")) document.querySelector("base").href = "/" + location.pathname.split("/")[1] + "/";
+    </script>
+    <link rel="preload" id="webassembly" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <link rel="stylesheet" href="app.css" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🗺️</text></svg>" />
+    <script type="importmap"></script>
+</head>
+
+<body>
+    <div id="app"><p class="carregant">Carregant el visor…</p></div>
+
+    <div id="blazor-error-ui">
+        Hi ha hagut un error.
+        <a href="." class="reload">Torna a carregar</a>
+        <span class="dismiss">🗙</span>
+    </div>
+    <script src="_framework/blazor.webassembly#[.{fingerprint}].js"></script>
+</body>
+
+</html>

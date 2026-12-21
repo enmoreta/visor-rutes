@@ -12,7 +12,7 @@ public sealed class Tracat
 
 public sealed class Ruta
 {
-    public int Id { get; set; }
+    public required int Id { get; init; }
     public required string Fitxer { get; init; }
     public required string Nom { get; init; }
     public required string Tipus { get; init; }

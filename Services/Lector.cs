@@ -18,9 +18,8 @@ public static class Lector
         return Extensions.Contains(ext) ? ext : null;
     }
 
-    public static Tracat Llegir(string cami)
+    public static Tracat Llegir(string cami, byte[] dades)
     {
-        var dades = File.ReadAllBytes(cami);
         if (dades is [0x1f, 0x8b, ..])
         {
             using var gzip = new GZipStream(new MemoryStream(dades), CompressionMode.Decompress);
