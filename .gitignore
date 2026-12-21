@@ -1,0 +1,12 @@
+bin/
+obj/
+.vs/
+*.user
+# Configuració d'aquest ordinador
+dades/
+# Cap ruta al repositori: diuen on vius i per on passes
+*.gpx
+*.tcx
+*.fit
+*.gz
+activities.csv

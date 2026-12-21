@@ -1,0 +1,76 @@
+:root {
+    --tinta: #212529;
+    --suau: #5c636a;
+    --vora: #d9dee3;
+    --fons: #f6f8f9;
+    --accent: #1864ab;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body { margin: 0; color: var(--tinta); font: 14px/1.4 "Segoe UI", system-ui, sans-serif; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: .55; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.visor { display: grid; grid-template-columns: 360px minmax(0, 1fr); height: 100dvh; }
+
+aside { display: flex; flex-direction: column; min-height: 0; background: var(--fons); border-right: 1px solid var(--vora); }
+aside header, .filtres { padding: 12px 14px; border-bottom: 1px solid var(--vora); }
+h1 { margin: 0 0 8px; font-size: 18px; }
+
+input:not([type=checkbox]), select, .carpeta button { padding: 6px 8px; border: 1px solid #b6bec6; border-radius: 6px; background: #fff; }
+.carpeta { display: flex; gap: 6px; }
+.carpeta input { flex: 1; min-width: 0; }
+.carpeta button { background: var(--accent); border-color: var(--accent); color: #fff; }
+progress { width: 100%; margin-top: 10px; accent-color: var(--accent); }
+.nota { margin: 4px 0 0; color: var(--suau); font-size: 12px; overflow-wrap: anywhere; }
+.avis { margin: 8px 0 0; color: #a61e1e; }
+
+.filtres { display: grid; gap: 10px; }
+.filtres input[type=search] { width: 100%; }
+.fila { display: flex; gap: 8px; align-items: end; justify-content: space-between; }
+.fila label { display: grid; gap: 2px; font-size: 12px; color: var(--suau); }
+.fila input, .fila select { color: var(--tinta); font-size: 14px; }
+.casella { display: flex; gap: 6px; align-items: center; }
+.tipus { display: flex; flex-wrap: wrap; gap: 5px; }
+.tipus button { padding: 2px 9px; border: 1px solid var(--color); border-radius: 99px; background: #fff; color: var(--color); font-size: 13px; }
+.tipus button.triat { background: var(--color); color: #fff; }
+.enllac { padding: 4px 0; border: 0; background: none; color: var(--accent); text-decoration: underline; white-space: nowrap; }
+
+.resum { margin: 0; padding: 8px 14px; border-bottom: 1px solid var(--vora); }
+.llista { flex: 1; min-height: 0; overflow-y: auto; background: #fff; }
+/* L'alçada ha de ser la mateixa que AltFila a Home.razor */
+.ruta { display: block; width: 100%; height: 56px; padding: 8px 14px; border: 0; border-bottom: 1px solid #eceff1; border-left: 4px solid var(--color); background: none; text-align: left; }
+.ruta:hover { background: var(--fons); }
+.ruta.triada { background: #dcebf8; }
+.ruta:focus-visible { outline-offset: -2px; }
+.ruta span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nom { font-weight: 600; }
+.xifres { color: var(--suau); font-size: 13px; }
+.buit { padding: 14px; }
+aside footer { max-height: 30vh; overflow: auto; padding: 8px 14px; border-top: 1px solid var(--vora); color: var(--suau); font-size: 12px; }
+aside footer p, aside footer ul { margin: 0; }
+aside footer li { overflow-wrap: anywhere; }
+
+main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+#mapa { flex: 1; min-height: 0; }
+/* Amb una ruta triada, les altres queden al fons */
+#mapa.amb-triada .leaflet-overlay-pane canvas { opacity: .4; }
+.fitxa { padding: 10px 16px; border-top: 1px solid var(--vora); }
+.fitxa p { margin: 2px 0 0; }
+.titol { display: flex; gap: 12px; justify-content: space-between; align-items: start; }
+.titol h2 { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
+#perfil { margin-top: 6px; color: var(--suau); font-size: 13px; }
+#perfil svg { display: block; width: 100%; height: 90px; touch-action: none; }
+
+#blazor-error-ui { display: none; position: fixed; inset: auto 0 0; z-index: 2000; padding: 10px 16px; background: #fff3bf; }
+#blazor-error-ui .dismiss { float: right; cursor: pointer; }
+
+@media (max-width: 760px) {
+    .visor { grid-template-columns: 1fr; grid-template-rows: 55dvh 45dvh; }
+    aside { order: 2; border-right: 0; border-top: 1px solid var(--vora); overflow-y: auto; }
+    .llista { flex: none; height: 50dvh; }
+}
