@@ -242,6 +242,7 @@
     {
         if (mapa == null) return;
         triada = r;
+        StateHasChanged();      // la fitxa ha de ser a lloc abans d'enquadrar el mapa
         await mapa.InvokeVoidAsync("triar", r.Id, enquadrar);
         Tracat t;
         try { t = await Biblioteca.Sencera(r, mapa); }

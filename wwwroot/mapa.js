@@ -129,7 +129,7 @@ export function triar(id, enquadrar) {
   destriar();
   mapa.getContainer().classList.add("amb-triada");
   perEnquadrar = enquadrar;
-  if (enquadrar) mapa.fitBounds(linies.get(id).linia.getBounds(), { padding: [40, 40], maxZoom: 17 });
+  if (enquadrar) mapa.fitBounds(linies.get(id).linia.getBounds(), { padding: [40, 40], maxZoom: 17, animate: false });
 }
 
 export function detall(id, trams) {
@@ -144,9 +144,9 @@ export function detall(id, trams) {
   extrem(punts[0][0], "#2b8a3e", "Sortida");
   dibuixarPerfil(trams.flat().filter((p) => p[3] != null), color);
 
-  // La fitxa i el perfil han fet el mapa més petit
+  // La fitxa i el perfil han fet el mapa més petit.
   mapa.invalidateSize({ pan: false });
-  if (perEnquadrar) mapa.fitBounds(linies.get(id).linia.getBounds(), { padding: [40, 40], maxZoom: 17 });
+  if (perEnquadrar) mapa.fitBounds(linies.get(id).linia.getBounds(), { padding: [40, 40], maxZoom: 17, animate: false });
 }
 
 export function destriar() {
