@@ -30,7 +30,7 @@ Blazor WebAssembly (.NET 10) publicat a GitHub Pages: https://enmoreta.github.io
 
 ## Codi
 
-- `wwwroot/mapa.js`: mapa (Leaflet), perfil i fitxers oberts (triats o arrossegats). Els `File` es queden al JavaScript, i el C# en demana els bytes pel número, que també és l'`Id` de la ruta.
+- `wwwroot/mapa.js`: mapa (Leaflet), perfil i fitxers oberts (triats o arrossegats). Els `File` es queden al JavaScript, i el C# en demana els bytes pel número, que també és l'`Id` de la ruta. Es publica amb un codi al nom (`StaticWebAssetFingerprintPattern` al `.csproj`, i l'`importmap` d'`index.html`), i `app.css`, amb `?v=` (ho fa el workflow): GitHub Pages fa guardar els fitxers 10 minuts, i amb el mateix nom el navegador barrejava versions.
 - `Pages/Home.razor`: llista i filtres. `Services/Biblioteca.cs`: llegeix els fitxers i guarda les rutes. Al mapa hi van simplificades (5 m); en triar-ne una, es torna a llegir el fitxer sencer.
 - `Services/Lector.cs`: llegeix GPX, TCX i FIT. El lector de FIT és propi i només agafa posició, altitud, hora i esport. Dues rareses dels XML: els TCX de Strava comencen amb espais, i algun GPX fa servir prefixos sense declarar.
 - `Services/IndexStrava.cs`: si hi ha `activities.csv`, en surten el nom, el tipus, la data (UTC), la distància, la pujada i el temps. Si no, es calculen del traçat (pujada amb un llindar de 5 m).

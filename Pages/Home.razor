@@ -385,10 +385,13 @@
         editant = esborrant = false;
         Camins.Buidar();
         veureCamins = carregats = false;
-        await TancarCami();
-        await TreureDeLaLlista(true);
-        await TreureDeLaLlista(false);
-        await Nuvol.Sortir();
+        try
+        {
+            await TancarCami();
+            await TreureDeLaLlista(true);
+            await TreureDeLaLlista(false);
+        }
+        finally { await Nuvol.Sortir(); }       // passi el que passi, la sessió s'ha de tancar
     }
 
     private async Task Desar(Ruta r, DadesRuta d, bool igualment)

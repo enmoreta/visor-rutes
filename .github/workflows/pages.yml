@@ -28,11 +28,23 @@ jobs:
       - name: Publicar
         run: dotnet publish VisorRutes.csproj -c Release -o sortida
 
+      # Sense això, la pàgina no arrencaria o el navegador barrejaria versions de mapa.js
+      - name: Comprovar els noms amb codi
+        run: |
+          ! grep -F '{fingerprint}' sortida/wwwroot/index.html
+          grep -qE '"\./mapa\.js": "\./mapa\.[a-z0-9]+\.js"' sortida/wwwroot/index.html
+
       # A GitHub Pages l'app viu a /<repositori>/
       - name: Ajustar l'adreça base
         run: |
           sed -i 's|<base href="/" />|<base href="/${{ github.event.repository.name }}/" />|' sortida/wwwroot/index.html
           grep -q '<base href="/${{ github.event.repository.name }}/" />' sortida/wwwroot/index.html
+
+      # Si no, després de publicar, el navegador faria servir l'estil vell una estona
+      - name: Posar la versió a l'estil
+        run: |
+          sed -i 's|href="app.css"|href="app.css?v=${{ github.sha }}"|' sortida/wwwroot/index.html
+          grep -q 'href="app.css?v=${{ github.sha }}"' sortida/wwwroot/index.html
 
       - uses: actions/upload-pages-artifact@v5
         with:
