@@ -79,3 +79,12 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
     aside { order: 2; border-right: 0; border-top: 1px solid var(--vora); overflow-y: auto; }
     .llista { flex: none; height: 50dvh; }
 }
+
+.formulari { display: grid; gap: 8px; margin: 8px 0; max-width: 560px; }
+.formulari label { display: grid; gap: 2px; font-size: 12px; color: var(--suau); }
+.formulari input, .formulari select, .formulari textarea { width: 100%; font: inherit; font-size: 14px; color: var(--tinta); }
+.formulari textarea { padding: 6px 8px; border: 1px solid #b6bec6; border-radius: 6px; resize: vertical; }
+.formulari .fila label { flex: 1; }
+.accions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 6px; }
+.boto.perill { border-color: #a61e1e; background: #a61e1e; color: #fff; }
+.notes { white-space: pre-wrap; overflow-wrap: anywhere; }

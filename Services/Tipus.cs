@@ -21,6 +21,8 @@ public static class Tipus
 
     public const string Altres = "Altres";
 
+    public static IEnumerable<string> Tots => Coneguts.Keys;
+
     public static string Nom(string t) => Coneguts.TryGetValue(t, out var c) ? c.Nom : t;
     public static string Color(string t) => Coneguts.TryGetValue(t, out var c) ? c.Color : Coneguts[Altres].Color;
 

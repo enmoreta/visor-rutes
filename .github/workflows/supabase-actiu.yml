@@ -1,0 +1,29 @@
+# Manté actiu el projecte de Supabase: en el pla gratuït, es posa en pausa després d'una setmana sense activitat.
+# Si falla, GitHub envia un correu: vol dir que el projecte ja és en pausa i cal restaurar-lo a supabase.com.
+# Compte: GitHub desactiva els workflows programats d'un repositori públic després de 60 dies sense commits.
+name: Supabase actiu
+
+on:
+  schedule:
+    - cron: "41 6 */2 * *" # cada dos dies, a les 6:41 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  consulta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Consultar la base de dades
+        run: |
+          url=$(jq -r .Supabase.Url wwwroot/appsettings.json)
+          clau=$(jq -r .Supabase.Clau wwwroot/appsettings.json)
+          codi=$(curl -sS -m 30 --retry 3 --retry-delay 20 -o /dev/null -w "%{http_code}" -H "apikey: $clau" "$url/rest/v1/rpc/viu")
+          echo "Supabase ha respost HTTP $codi"
+          if [ "$codi" != "200" ]; then
+            echo "::error::Supabase no respon bé (HTTP $codi). Potser el projecte està en pausa: cal restaurar-lo a supabase.com."
+            exit 1
+          fi

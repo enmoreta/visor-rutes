@@ -20,16 +20,19 @@ public static class Lector
 
     public static Tracat Llegir(string cami, byte[] dades)
     {
-        if (dades is [0x1f, 0x8b, ..])
-        {
-            using var gzip = new GZipStream(new MemoryStream(dades), CompressionMode.Decompress);
-            using var sortida = new MemoryStream();
-            gzip.CopyTo(sortida);
-            dades = sortida.ToArray();
-        }
+        dades = Descomprimir(dades);
         var t = Format(cami) == ".fit" ? Fit(dades) : Xml(dades);
         t.Trams.RemoveAll(x => x.Count < 2);
         return t;
+    }
+
+    public static byte[] Descomprimir(byte[] dades)
+    {
+        if (dades is not [0x1f, 0x8b, ..]) return dades;
+        using var gzip = new GZipStream(new MemoryStream(dades), CompressionMode.Decompress);
+        using var sortida = new MemoryStream();
+        gzip.CopyTo(sortida);
+        return sortida.ToArray();
     }
 
     private static bool Valid(double lat, double lon) =>

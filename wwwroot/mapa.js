@@ -98,16 +98,22 @@ export function afegir(rutes) {
   }
 }
 
-export function buidar() {
+export function treure(ids) {
   destriar();
-  capa.clearLayers();
-  linies.clear();
-  fitxers.fill(null);                 // les posicions no es reaprofiten
+  for (const id of ids) {
+    const l = linies.get(id);
+    if (l) capa.removeLayer(l.linia);
+    linies.delete(id);
+    if (id >= 0) fitxers[id] = null;  // les posicions no es reaprofiten
+  }
 }
 
 export function filtrar(visibles) {
   const mostrar = new Set(visibles);
+  // Amb moltes rutes, les línies van fines i transparents perquè es vegi per on es passa més
+  const estil = visibles.length <= 30 ? { weight: 3, opacity: 0.85 } : { weight: 2, opacity: 0.45 };
   for (const [id, { linia }] of linies) {
+    if (linia.options.weight !== estil.weight) linia.setStyle(estil);
     if (mostrar.has(id)) { if (!capa.hasLayer(linia)) capa.addLayer(linia); }
     else if (capa.hasLayer(linia)) capa.removeLayer(linia);
   }

@@ -1,0 +1,37 @@
+@inject Nuvol Nuvol
+
+<form class="formulari" @onsubmit="Enviar">
+    <label>Correu <input type="email" @bind="correu" autocomplete="username" required /></label>
+    <label>Contrasenya <input type="password" @bind="contrasenya" autocomplete="current-password" required /></label>
+    @if (error != null)
+    {
+        <p class="avis" role="alert">@error</p>
+    }
+    <div class="accions">
+        <button class="boto principal" disabled="@enviant">@(enviant ? "Entrant…" : "Entra")</button>
+        <button type="button" class="enllac" @onclick="EnTancar">Cancel·la</button>
+    </div>
+</form>
+
+@code {
+    [Parameter] public EventCallback EnEntrar { get; set; }
+    [Parameter] public EventCallback EnTancar { get; set; }
+
+    private string correu = "", contrasenya = "";
+    private string? error;
+    private bool enviant;
+
+    private async Task Enviar()
+    {
+        if (enviant) return;
+        (enviant, error) = (true, null);
+        try
+        {
+            await Nuvol.Entrar(correu, contrasenya);
+            contrasenya = "";
+            await EnEntrar.InvokeAsync();
+        }
+        catch (NuvolException e) { error = e.Message; }
+        finally { enviant = false; }
+    }
+}

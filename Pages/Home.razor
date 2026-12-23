@@ -1,6 +1,7 @@
 @page "/"
 @implements IAsyncDisposable
 @inject Biblioteca Biblioteca
+@inject Nuvol Nuvol
 @inject IJSRuntime JS
 
 <PageTitle>Visor de rutes</PageTitle>
@@ -8,7 +9,21 @@
 <div class="visor">
     <aside>
         <header>
-            <h1>Visor de rutes</h1>
+            <div class="titol">
+                <h1>Visor de rutes</h1>
+                @if (Nuvol.Correu != null)
+                {
+                    <button class="enllac" title="@Nuvol.Correu" @onclick="Sortir">Surt</button>
+                }
+                else if (Nuvol.Configurat && !entrant)
+                {
+                    <button class="enllac" @onclick="() => entrant = true">Entra</button>
+                }
+            </div>
+            @if (entrant)
+            {
+                <Entrar EnEntrar="HaEntrat" EnTancar="() => entrant = false" />
+            }
             <div class="obrir">
                 <label class="boto principal">Obre fitxers
                     <input type="file" id="tria-fitxers" multiple disabled="@Biblioteca.Carregant" />
@@ -16,12 +31,16 @@
                 <label class="boto">Obre una carpeta
                     <input type="file" id="tria-carpeta" webkitdirectory disabled="@Biblioteca.Carregant" />
                 </label>
-                @if (Biblioteca.Rutes.Count > 0 && !Biblioteca.Carregant)
+                @if (Biblioteca.Rutes.Any(r => r.NuvolId == null) && !Biblioteca.Carregant)
                 {
-                    <button class="enllac" @onclick="Buidar">Buida</button>
+                    <button class="enllac" @onclick="Buidar">Treu els oberts</button>
                 }
             </div>
-            <p class="nota">GPX, TCX o FIT, també comprimits (.gz). Els fitxers no surten del teu ordinador.</p>
+            <p class="nota">GPX, TCX o FIT, també comprimits (.gz). @(Nuvol.Correu == null ? "Els fitxers no surten del teu ordinador." : "Només es puja el que desis.")</p>
+            @if (baixant)
+            {
+                <p class="nota">Baixant les teves rutes…</p>
+            }
             @if (avis != null)
             {
                 <p class="avis" role="alert">@avis</p>
@@ -74,10 +93,10 @@
             <Virtualize Items="visibles" ItemSize="AltFila" Context="r">
                 <button class="ruta @(r.Id == triada?.Id ? "triada" : "")" style="--color:@Tipus.Color(r.Tipus)" @key="r.Id" @onclick="() => Triar(r, true)">
                     <span class="nom" title="@r.Nom">@r.Nom</span>
-                    <span class="xifres">@(r.Data?.ToString("dd/MM/yyyy") ?? "Sense data") · @Km(r)@(r.Pujada is { } p ? $" · +{p:N0} m" : "")</span>
+                    <span class="xifres">@(r.NuvolId == null && Nuvol.Correu != null ? "Sense desar · " : "")@(r.Data?.ToString("dd/MM/yyyy") ?? "Sense data") · @Km(r)@(r.Pujada is { } p ? $" · +{p:N0} m" : "")</span>
                 </button>
             </Virtualize>
-            @if (visibles.Count == 0 && !Biblioteca.Carregant)
+            @if (visibles.Count == 0 && !Biblioteca.Carregant && !baixant)
             {
                 <p class="nota buit">@(Biblioteca.Rutes.Count == 0 ? "Obre un fitxer, o arrossega'l aquí, per veure la ruta al mapa." : "Cap ruta compleix els filtres.")</p>
             }
@@ -111,7 +130,35 @@
                     <button class="enllac" @onclick="Destriar">Tanca</button>
                 </div>
                 <p>@Tipus.Nom(t.Tipus) · @(t.Data?.ToString("d MMMM yyyy, H:mm") ?? "Sense data") · <b>@Km(t)</b>@if (t.Pujada is { } p) { <text> · <b>+@p.ToString("N0") m</b></text> }@if (t.Temps is { } h) { <text> · <b>@((int)h.TotalHours):@h.ToString("mm\\:ss")</b></text> }</p>
+                @if (t.Notes != "")
+                {
+                    <p class="notes">@t.Notes</p>
+                }
                 <p class="nota">@t.Fitxer</p>
+                @if (editant)
+                {
+                    <FormRuta @key="t.Id" Ruta="t" EnDesar="d => Desar(t, d)" EnTancar="() => editant = false" />
+                }
+                else if (Nuvol.Correu != null)
+                {
+                    <div class="accions">
+                        @if (t.NuvolId == null)
+                        {
+                            <button class="boto principal" @onclick="() => editant = true">Desa la ruta</button>
+                        }
+                        else if (esborrant)
+                        {
+                            <span>Vols esborrar aquesta ruta i el seu fitxer? No es pot desfer.</span>
+                            <button class="boto perill" @onclick="() => Esborrar(t)">Esborra-la</button>
+                            <button class="enllac" @onclick="() => esborrant = false">No</button>
+                        }
+                        else
+                        {
+                            <button class="enllac" @onclick="() => editant = true">Edita</button>
+                            <button class="enllac" @onclick="() => esborrant = true">Esborra</button>
+                        }
+                    </div>
+                }
             }
             <div id="perfil"></div>
         </section>
@@ -134,6 +181,7 @@
     private DotNetObjectReference<Home>? jo;
     private bool filtrePendent;
     private string? avis;
+    private bool entrant, baixant, editant, esborrant;
 
     private bool HiHaFiltres => text != "" || desDe != null || finsA != null || nomesZona || tipusTriats.Count > 0;
 
@@ -145,6 +193,9 @@
             var modul = await JS.InvokeAsync<IJSObjectReference>("import", "./mapa.js");
             await modul.InvokeVoidAsync("iniciar", jo);
             mapa = modul;
+            await Nuvol.Recuperar();
+            if (Nuvol.Correu != null) await BaixarDesades();
+            StateHasChanged();
         }
         if (mapa != null && filtrePendent)
         {
@@ -180,24 +231,91 @@
             var rutes = Biblioteca.Rutes;
             if (rutes.Count > dibuixades)
             {
-                var tros = rutes.Skip(dibuixades).Select(r => new { id = r.Id, nom = r.Nom, color = Tipus.Color(r.Tipus), trams = r.Trams }).ToList();
+                var tros = rutes.Skip(dibuixades).ToList();
                 dibuixades = rutes.Count;
-                await mapa.InvokeVoidAsync("afegir", tros);
-                tipusPresents = [.. rutes.CountBy(r => r.Tipus).OrderByDescending(t => t.Value).Select(t => (t.Key, t.Value))];
-                Filtrar();
+                await Dibuixar(tros);
             }
             StateHasChanged();
         }
     }
 
-    private async Task Buidar()
+    private async Task Dibuixar(IEnumerable<Ruta> rutes)
     {
-        Biblioteca.Buidar();
-        triada = null;
+        await mapa!.InvokeVoidAsync("afegir", rutes.Select(r => new { id = r.Id, nom = r.Nom, color = Tipus.Color(r.Tipus), trams = r.Trams }));
+        Refrescar();
+    }
+
+    // Ha canviat el conjunt de rutes: refà els tipus i la llista
+    private void Refrescar()
+    {
+        tipusPresents = [.. Biblioteca.Rutes.CountBy(r => r.Tipus).OrderByDescending(t => t.Value).Select(t => (t.Key, t.Value))];
+        tipusTriats.IntersectWith(tipusPresents.Select(t => t.Tipus));
+        if (Biblioteca.Rutes.Count <= 1) TreureFiltres();
+        else Filtrar();
+    }
+
+    private Task Buidar() => TreureDeLaLlista(false);
+
+    private async Task TreureDeLaLlista(bool desades)
+    {
         avis = null;
-        tipusPresents = [];
-        TreureFiltres();
-        if (mapa != null) await mapa.InvokeVoidAsync("buidar");
+        triada = null;
+        var fora = Biblioteca.Buidar(desades);
+        if (mapa != null) await mapa.InvokeVoidAsync("treure", fora);
+        Refrescar();
+    }
+
+    // ---- Rutes desades ----
+
+    private async Task HaEntrat()
+    {
+        entrant = false;
+        await BaixarDesades();
+    }
+
+    private async Task BaixarDesades()
+    {
+        (baixant, avis) = (true, null);
+        StateHasChanged();
+        try
+        {
+            var desades = (await Nuvol.Llistar()).Select(r => Biblioteca.Posar(r)).ToList();
+            if (desades.Count == 0) return;
+            await Dibuixar(desades);
+            if (triada == null) await mapa!.InvokeVoidAsync("enquadrar", desades.Select(r => r.Id));
+        }
+        catch (NuvolException e) { avis = e.Message; }
+        finally { baixant = false; }
+    }
+
+    private async Task Sortir()
+    {
+        await Nuvol.Sortir();
+        await TreureDeLaLlista(true);
+    }
+
+    private async Task Desar(Ruta r, DadesRuta d)
+    {
+        var desada = r.NuvolId == null
+            ? await Nuvol.Afegir(r, d, await Biblioteca.Contingut(r, mapa!))
+            : await Nuvol.Canviar(r, d);
+        desada = Biblioteca.Posar(desada, r);
+        await mapa!.InvokeVoidAsync("treure", new[] { r.Id });
+        await Dibuixar([desada]);
+        await Triar(desada, false);
+    }
+
+    private async Task Esborrar(Ruta r)
+    {
+        try
+        {
+            await Nuvol.Esborrar(r);
+            Biblioteca.Treure(r);
+            triada = null;
+            await mapa!.InvokeVoidAsync("treure", new[] { r.Id });
+            Refrescar();
+        }
+        catch (NuvolException e) { avis = e.Message; }
     }
 
     private void Filtrar()
@@ -242,6 +360,7 @@
     {
         if (mapa == null) return;
         triada = r;
+        editant = esborrant = false;
         StateHasChanged();      // la fitxa ha de ser a lloc abans d'enquadrar el mapa
         await mapa.InvokeVoidAsync("triar", r.Id, enquadrar);
         Tracat t;
@@ -252,7 +371,12 @@
             avis = $"Ja no es pot llegir «{r.Fitxer}». Torna'l a obrir.";
             return;
         }
-        if (triada != r) return;
+        catch (NuvolException e)
+        {
+            avis = e.Message;
+            return;
+        }
+        if (triada?.Id != r.Id) return;
 
         // Cada punt: lat, lon, metres des de la sortida, altitud (o null)
         double metres = 0;

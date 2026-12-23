@@ -8,12 +8,13 @@ namespace VisorRutes.Services;
 /// <summary>Un fitxer que l'usuari ha obert. El contingut es queda al navegador i es demana pel número.</summary>
 public sealed record FitxerObert(int Num, string Cami, long Mida);
 
-/// <summary>Les rutes obertes. Tot passa dins del navegador: els fitxers no s'envien enlloc.</summary>
-public sealed class Biblioteca
+/// <summary>Les rutes de la llista: les desades a Supabase i les dels fitxers oberts, que es queden dins del navegador.</summary>
+public sealed class Biblioteca(Nuvol nuvol)
 {
     private const double ToleranciaMetres = 5;
     private readonly List<Ruta> rutes = [];
     private readonly HashSet<(string, long)> oberts = [];
+    private int ultimaDesada;          // les desades tenen Id negatiu; les obertes, el número del fitxer
 
     public IReadOnlyList<Ruta> Rutes => rutes;
     public List<string> Errors { get; } = [];
@@ -74,16 +75,35 @@ public sealed class Biblioteca
         return noves;
     }
 
-    public void Buidar()
+    /// <summary>Afegeix a la llista una ruta desada, o la posa al lloc d'una altra.</summary>
+    public Ruta Posar(Ruta desada, Ruta? enLlocDe = null)
     {
-        rutes.Clear();
+        desada = desada with { Id = enLlocDe is { NuvolId: not null } ? enLlocDe.Id : --ultimaDesada };
+        if (enLlocDe != null) rutes.RemoveAll(r => r.Id == enLlocDe.Id);
+        rutes.Add(desada);
+        return desada;
+    }
+
+    public void Treure(Ruta r) => rutes.RemoveAll(x => x.Id == r.Id);
+
+    /// <summary>Treu de la llista les desades o les obertes. No esborra res de Supabase.</summary>
+    public List<int> Buidar(bool desades)
+    {
+        var fora = rutes.Where(r => r.NuvolId != null == desades).Select(r => r.Id).ToList();
+        rutes.RemoveAll(r => r.NuvolId != null == desades);
+        if (desades) return fora;
         oberts.Clear();
         Errors.Clear();
         SenseTracat = 0;
+        return fora;
     }
 
+    /// <summary>El fitxer original d'una ruta.</summary>
+    public async Task<byte[]> Contingut(Ruta r, IJSObjectReference js) =>
+        r.NuvolId != null ? await nuvol.Baixar(r) : await Bytes(js, r.Id);
+
     /// <summary>Torna a llegir el fitxer d'una ruta, amb tots els punts.</summary>
-    public static async Task<Tracat> Sencera(Ruta r, IJSObjectReference js) => Lector.Llegir(r.Fitxer, await Bytes(js, r.Id));
+    public async Task<Tracat> Sencera(Ruta r, IJSObjectReference js) => Lector.Llegir(r.Fitxer, await Contingut(r, js));
 
     private static ValueTask<byte[]> Bytes(IJSObjectReference js, int num) => js.InvokeAsync<byte[]>("llegirFitxer", num);
 

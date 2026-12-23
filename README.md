@@ -13,7 +13,11 @@ Obre fitxers GPX, TCX o FIT, comprimits (`.gz`) o no, d'un en un o una carpeta s
 
 ## Privacitat
 
-Els fitxers es llegeixen dins del navegador i no s'envien enlloc. En tancar la pàgina no en queda res. A internet només s'hi demanen les imatges del mapa i la llibreria Leaflet: el servidor del mapa sap quina zona es mira, però no la ruta.
+Els fitxers es llegeixen dins del navegador i no s'envien enlloc, tret que hagis entrat amb un usuari i premis **Desa**. Sense entrar, en tancar la pàgina no en queda res. A internet només s'hi demanen les imatges del mapa i la llibreria Leaflet: el servidor del mapa sap quina zona es mira, però no la ruta.
+
+## Rutes desades
+
+Amb usuari es poden desar rutes a Supabase (fitxer, descripció, activitat, data i notes), editar-les i esborrar-les. És per a ús personal: no s'hi pot registrar ningú.
 
 ## Desenvolupament
 
