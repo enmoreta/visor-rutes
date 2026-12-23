@@ -197,6 +197,7 @@
     private bool entrant, baixant, editant, esborrant;
     private Desada? desant;
     private string? resultat;
+    private int sortides;
 
     private sealed class Desada(int total)
     {
@@ -301,24 +302,31 @@
     private async Task BaixarDesades()
     {
         (baixant, avis) = (true, null);
+        var vegada = sortides;
         StateHasChanged();
         try
         {
-            var desades = (await Nuvol.Llistar()).Select(r => Biblioteca.Posar(r)).ToList();
+            var llista = await Nuvol.Llistar();
+            if (vegada != sortides) return;     // ha sortit mentre es baixaven
+            var desades = llista.Select(r => Biblioteca.Posar(r)).ToList();
             if (desades.Count == 0) return;
             await Dibuixar(desades);
             if (triada == null) await mapa!.InvokeVoidAsync("enquadrar", desades.Select(r => r.Id));
             await Nuvol.CompletarPunts();
         }
-        catch (NuvolException e) { avis = e.Message; }
+        catch (NuvolException e) { if (vegada == sortides) avis = e.Message; }
         finally { baixant = false; }
     }
 
     private async Task Sortir()
     {
-        await Nuvol.Sortir();
-        avis = resultat = null;
+        // No hi ha de quedar res: ni les desades, ni les obertes sense desar. Primer es buida, sense esperar la xarxa.
+        sortides++;
+        resultat = null;
+        editant = esborrant = false;
         await TreureDeLaLlista(true);
+        await TreureDeLaLlista(false);
+        await Nuvol.Sortir();
     }
 
     private async Task Desar(Ruta r, DadesRuta d)
