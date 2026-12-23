@@ -11,7 +11,13 @@ using VisorRutes.Models;
 namespace VisorRutes.Services;
 
 /// <summary>Un error que es pot ensenyar tal com és.</summary>
-public sealed class NuvolException(string missatge) : Exception(missatge);
+public class NuvolException(string missatge, bool passatger = false) : Exception(missatge)
+{
+    /// <summary>Tornant-ho a provar d'aquí a una mica pot anar bé.</summary>
+    public bool Passatger => passatger;
+}
+
+public sealed class JaDesadaException() : NuvolException("Aquesta ruta ja la tens desada.");
 
 /// <summary>El que es pot editar d'una ruta desada.</summary>
 public sealed record DadesRuta(string Nom, string Tipus, DateTime? Data, string Notes);
@@ -24,6 +30,7 @@ public sealed class Nuvol(HttpClient http, IConfiguration config, IJSRuntime js)
 {
     private const string ClauSessio = "sessio-visor-rutes";
     private const int PerPagina = 500;
+    private const string Camps = "id,nom,tipus,data,metres,pujada,temps_s,notes,fitxer,empremta,tracat";   // tot menys els punts, que ocupen molt
     private readonly string url = (config["Supabase:Url"] ?? "").TrimEnd('/'), clau = config["Supabase:Clau"] ?? "";
     private readonly SemaphoreSlim torn = new(1, 1);
     private Sessio? sessio;
@@ -53,6 +60,8 @@ public sealed class Nuvol(HttpClient http, IConfiguration config, IJSRuntime js)
         [property: JsonPropertyName("fitxer")] string Fitxer,
         [property: JsonPropertyName("empremta")] string Empremta,
         [property: JsonPropertyName("tracat")] int[][] Tracat);
+
+    private sealed record FilaFitxer([property: JsonPropertyName("id")] Guid Id, [property: JsonPropertyName("fitxer")] string Fitxer);
 
     // ---- Sessió ----
 
@@ -126,20 +135,20 @@ public sealed class Nuvol(HttpClient http, IConfiguration config, IJSRuntime js)
         List<Ruta> rutes = [];
         for (;;)
         {
-            var files = await Demanar<Fila[]>(HttpMethod.Get, $"/rest/v1/rutes?select=id,nom,tipus,data,metres,pujada,temps_s,notes,fitxer,empremta,tracat&order=creat,id&limit={PerPagina}&offset={rutes.Count}");
+            var files = await Demanar<Fila[]>(HttpMethod.Get, $"/rest/v1/rutes?select={Camps}&order=creat,id&limit={PerPagina}&offset={rutes.Count}");
             rutes.AddRange(files!.Select(Passar));
             if (files!.Length < PerPagina) return rutes;
         }
     }
 
-    /// <summary>Puja el fitxer i en crea la fitxa.</summary>
-    public async Task<Ruta> Afegir(Ruta r, DadesRuta d, byte[] contingut)
+    /// <summary>Puja el fitxer i en crea la fitxa. <paramref name="jaHiEs"/> diu si una empremta ja és entre les desades.</summary>
+    public async Task<Ruta> Afegir(Ruta r, DadesRuta d, byte[] contingut, Func<string, bool> jaHiEs)
     {
-        var s = await Vigent();
         var original = Lector.Descomprimir(contingut);
         var empremta = Convert.ToHexStringLower(SHA256.HashData(original));
-        if ((await Demanar<JsonElement[]>(HttpMethod.Get, $"/rest/v1/rutes?select=id&empremta=eq.{empremta}"))!.Length > 0)
-            throw new NuvolException("Aquesta ruta ja la tens desada.");
+        if (jaHiEs(empremta)) throw new JaDesadaException();
+        var punts = Compacte.Codificar(Lector.Llegir(r.Fitxer, original));
+        var s = await Vigent();
 
         var id = Guid.NewGuid();
         var cos = new ByteArrayContent(Comprimir(original));
@@ -148,10 +157,10 @@ public sealed class Nuvol(HttpClient http, IConfiguration config, IJSRuntime js)
         try
         {
             var nom = Path.GetFileName(r.Fitxer);
-            var files = await Demanar<Fila[]>(HttpMethod.Post, "/rest/v1/rutes", JsonContent.Create(new
+            var files = await Demanar<Fila[]>(HttpMethod.Post, $"/rest/v1/rutes?select={Camps}", JsonContent.Create(new
             {
                 id, nom = d.Nom.Trim(), tipus = d.Tipus, data = Utc(d.Data), metres = r.Metres, pujada = r.Pujada,
-                temps_s = r.Temps?.TotalSeconds, notes = d.Notes.Trim(), fitxer = nom, empremta, tracat = r.Trams,
+                temps_s = r.Temps?.TotalSeconds, notes = d.Notes.Trim(), fitxer = nom, empremta, tracat = r.Trams, punts,
             }), true);
             return Passar(files![0]);
         }
@@ -165,7 +174,7 @@ public sealed class Nuvol(HttpClient http, IConfiguration config, IJSRuntime js)
 
     public async Task<Ruta> Canviar(Ruta r, DadesRuta d)
     {
-        var files = await Demanar<Fila[]>(HttpMethod.Patch, $"/rest/v1/rutes?id=eq.{r.NuvolId}",
+        var files = await Demanar<Fila[]>(HttpMethod.Patch, $"/rest/v1/rutes?id=eq.{r.NuvolId}&select={Camps}",
             JsonContent.Create(new { nom = d.Nom.Trim(), tipus = d.Tipus, data = Utc(d.Data), notes = d.Notes.Trim() }), true);
         return files is [var f] ? Passar(f) : throw new NuvolException("Aquesta ruta ja no existeix.");
     }
@@ -177,10 +186,20 @@ public sealed class Nuvol(HttpClient http, IConfiguration config, IJSRuntime js)
         await Demanar<JsonElement>(HttpMethod.Delete, Objecte(s, r.NuvolId!.Value));
     }
 
-    public async Task<byte[]> Baixar(Ruta r)
+    /// <summary>Calcula els punts de les rutes que es van desar abans que hi hagués aquesta columna.</summary>
+    public async Task CompletarPunts()
+    {
+        foreach (var f in (await Demanar<FilaFitxer[]>(HttpMethod.Get, "/rest/v1/rutes?select=id,fitxer&punts=is.null&limit=100"))!)
+        {
+            var punts = Compacte.Codificar(Lector.Llegir(f.Fitxer, await Baixar(f.Id)));
+            await Demanar<JsonElement>(HttpMethod.Patch, $"/rest/v1/rutes?id=eq.{f.Id}", JsonContent.Create(new { punts }));
+        }
+    }
+
+    public async Task<byte[]> Baixar(Guid id)
     {
         var s = await Vigent();
-        using var resposta = await Enviar(new HttpRequestMessage(HttpMethod.Get, url + Objecte(s, r.NuvolId!.Value)), s.Acces);
+        using var resposta = await Enviar(new HttpRequestMessage(HttpMethod.Get, url + Objecte(s, id)), s.Acces);
         await Comprovar(resposta);
         return await resposta.Content.ReadAsByteArrayAsync();
     }
@@ -202,6 +221,7 @@ public sealed class Nuvol(HttpClient http, IConfiguration config, IJSRuntime js)
         Pujada = f.Pujada,
         Temps = f.Temps is { } t ? TimeSpan.FromSeconds(t) : null,
         Notes = f.Notes,
+        Empremta = f.Empremta,
         Trams = f.Tracat,
         Limits = Zona.De(f.Tracat),
     };
@@ -233,7 +253,7 @@ public sealed class Nuvol(HttpClient http, IConfiguration config, IJSRuntime js)
         try { return await http.SendAsync(p); }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
         {
-            throw new NuvolException("No s'ha pogut connectar amb Supabase. Mira la connexió, o si el projecte està en pausa.");
+            throw new NuvolException("No s'ha pogut connectar amb Supabase. Mira la connexió, o si el projecte està en pausa.", true);
         }
     }
 
@@ -241,12 +261,12 @@ public sealed class Nuvol(HttpClient http, IConfiguration config, IJSRuntime js)
     {
         if (r.IsSuccessStatusCode) return;
         var text = await r.Content.ReadAsStringAsync();
+        if (r.StatusCode == HttpStatusCode.Conflict) throw new JaDesadaException();
         throw new NuvolException(r.StatusCode switch
         {
             HttpStatusCode.TooManyRequests => "Massa intents seguits. Espera una mica i torna-ho a provar.",
-            HttpStatusCode.Conflict => "Aquesta ruta ja la tens desada.",
             HttpStatusCode.RequestEntityTooLarge => "El fitxer és massa gros.",
             _ => $"Supabase ha respost un error ({(int)r.StatusCode}): {(text.Length > 200 ? text[..200] : text)}",
-        });
+        }, r.StatusCode == HttpStatusCode.TooManyRequests || (int)r.StatusCode >= 500);
     }
 }

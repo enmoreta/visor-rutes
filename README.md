@@ -17,7 +17,7 @@ Els fitxers es llegeixen dins del navegador i no s'envien enlloc, tret que hagis
 
 ## Rutes desades
 
-Amb usuari es poden desar rutes a Supabase (fitxer, descripció, activitat, data i notes), editar-les i esborrar-les. És per a ús personal: no s'hi pot registrar ningú.
+Amb usuari es poden desar rutes a Supabase (fitxer, descripció, activitat, data i notes), editar-les i esborrar-les. També es pot obrir tota una carpeta, com l'exportació de Strava, i desar-la de cop. És per a ús personal: no s'hi pot registrar ningú.
 
 ## Desenvolupament
 

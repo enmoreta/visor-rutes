@@ -13,7 +13,6 @@ public sealed class Biblioteca(Nuvol nuvol)
 {
     private const double ToleranciaMetres = 5;
     private readonly List<Ruta> rutes = [];
-    private readonly HashSet<(string, long)> oberts = [];
     private int ultimaDesada;          // les desades tenen Id negatiu; les obertes, el número del fitxer
 
     public IReadOnlyList<Ruta> Rutes => rutes;
@@ -42,6 +41,7 @@ public sealed class Biblioteca(Nuvol nuvol)
                 index = IndexStrava.Llegir(Encoding.UTF8.GetString(await Bytes(js, csv.Num)));
             }
 
+            var oberts = rutes.Where(r => r.NuvolId == null).Select(r => (r.Fitxer, r.Mida)).ToHashSet();
             var perLlegir = fitxers.Where(f => Lector.Format(f.Cami) != null && oberts.Add((f.Cami, f.Mida))).ToList();
             (Fets, Total) = (0, perLlegir.Count);
             await progres();
@@ -61,7 +61,6 @@ public sealed class Biblioteca(Nuvol nuvol)
                 catch (Exception e)
                 {
                     Errors.Add($"{f.Cami}: {e.Message}");
-                    oberts.Remove((f.Cami, f.Mida));
                 }
                 Fets++;
                 // Només hi ha un fil: de tant en tant cal deixar que la pantalla es refresqui
@@ -84,6 +83,8 @@ public sealed class Biblioteca(Nuvol nuvol)
         return desada;
     }
 
+    public bool JaDesada(string empremta) => rutes.Any(r => r.Empremta == empremta);
+
     public void Treure(Ruta r) => rutes.RemoveAll(x => x.Id == r.Id);
 
     /// <summary>Treu de la llista les desades o les obertes. No esborra res de Supabase.</summary>
@@ -92,7 +93,6 @@ public sealed class Biblioteca(Nuvol nuvol)
         var fora = rutes.Where(r => r.NuvolId != null == desades).Select(r => r.Id).ToList();
         rutes.RemoveAll(r => r.NuvolId != null == desades);
         if (desades) return fora;
-        oberts.Clear();
         Errors.Clear();
         SenseTracat = 0;
         return fora;
@@ -100,7 +100,7 @@ public sealed class Biblioteca(Nuvol nuvol)
 
     /// <summary>El fitxer original d'una ruta.</summary>
     public async Task<byte[]> Contingut(Ruta r, IJSObjectReference js) =>
-        r.NuvolId != null ? await nuvol.Baixar(r) : await Bytes(js, r.Id);
+        r.NuvolId is { } id ? await nuvol.Baixar(id) : await Bytes(js, r.Id);
 
     /// <summary>Torna a llegir el fitxer d'una ruta, amb tots els punts.</summary>
     public async Task<Tracat> Sencera(Ruta r, IJSObjectReference js) => Lector.Llegir(r.Fitxer, await Contingut(r, js));
@@ -116,6 +116,7 @@ public sealed class Biblioteca(Nuvol nuvol)
         {
             Id = f.Num,
             Fitxer = f.Cami,
+            Mida = f.Mida,
             Nom = fitxa?.Nom is { Length: > 0 } n ? n : t.Nom is { Length: > 0 } m ? m : Path.GetFileName(f.Cami),
             Tipus = Tipus.Normalitzar(fitxa?.Tipus is { Length: > 0 } tipus ? tipus : t.Tipus),
             Data = fitxa?.Data ?? inici?.ToLocalTime(),

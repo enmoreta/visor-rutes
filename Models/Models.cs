@@ -14,6 +14,7 @@ public sealed record Ruta
 {
     public required int Id { get; init; }
     public required string Fitxer { get; init; }
+    public long Mida { get; init; }
     public required string Nom { get; init; }
     public required string Tipus { get; init; }
     public DateTime? Data { get; init; }
@@ -24,6 +25,9 @@ public sealed record Ruta
 
     /// <summary>Si està desada a Supabase, el seu identificador. Si és un fitxer obert, null.</summary>
     public Guid? NuvolId { get; init; }
+
+    /// <summary>SHA-256 del fitxer, només a les desades.</summary>
+    public string? Empremta { get; init; }
 
     /// <summary>Traçat simplificat: per a cada tram, lat, lon, lat, lon… en graus × 100.000.</summary>
     public required int[][] Trams { get; init; }

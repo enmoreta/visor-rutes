@@ -11,11 +11,11 @@
         <header>
             <div class="titol">
                 <h1>Visor de rutes</h1>
-                @if (Nuvol.Correu != null)
+                @if (Nuvol.Correu != null && desant == null)
                 {
                     <button class="enllac" title="@Nuvol.Correu" @onclick="Sortir">Surt</button>
                 }
-                else if (Nuvol.Configurat && !entrant)
+                else if (Nuvol.Correu == null && Nuvol.Configurat && !entrant)
                 {
                     <button class="enllac" @onclick="() => entrant = true">Entra</button>
                 }
@@ -26,17 +26,30 @@
             }
             <div class="obrir">
                 <label class="boto principal">Obre fitxers
-                    <input type="file" id="tria-fitxers" multiple disabled="@Biblioteca.Carregant" />
+                    <input type="file" id="tria-fitxers" multiple disabled="@(Biblioteca.Carregant || desant != null)" />
                 </label>
                 <label class="boto">Obre una carpeta
-                    <input type="file" id="tria-carpeta" webkitdirectory disabled="@Biblioteca.Carregant" />
+                    <input type="file" id="tria-carpeta" webkitdirectory disabled="@(Biblioteca.Carregant || desant != null)" />
                 </label>
-                @if (Biblioteca.Rutes.Any(r => r.NuvolId == null) && !Biblioteca.Carregant)
+                @if (Biblioteca.Rutes.Any(r => r.NuvolId == null) && !Biblioteca.Carregant && desant == null)
                 {
                     <button class="enllac" @onclick="Buidar">Treu els oberts</button>
                 }
             </div>
             <p class="nota">GPX, TCX o FIT, també comprimits (.gz). @(Nuvol.Correu == null ? "Els fitxers no surten del teu ordinador." : "Només es puja el que desis.")</p>
+            @if (desant is { } dt)
+            {
+                <progress max="@dt.Total" value="@dt.Fetes"></progress>
+                <p class="nota">Desant: @dt.Fetes de @dt.Total. No tanquis la pàgina. <button class="enllac" @onclick="() => dt.Aturada = true" disabled="@dt.Aturada">Atura</button></p>
+            }
+            else if (Nuvol.Correu != null && !Biblioteca.Carregant && !baixant && PerDesar.Count > 1)
+            {
+                <button class="boto" @onclick="DesarTotes">@(HiHaFiltres ? "Desa les filtrades" : "Desa-les totes") (@PerDesar.Count.ToString("N0"))</button>
+            }
+            @if (resultat != null)
+            {
+                <p class="nota" role="status">@resultat</p>
+            }
             @if (baixant)
             {
                 <p class="nota">Baixant les teves rutes…</p>
@@ -139,7 +152,7 @@
                 {
                     <FormRuta @key="t.Id" Ruta="t" EnDesar="d => Desar(t, d)" EnTancar="() => editant = false" />
                 }
-                else if (Nuvol.Correu != null)
+                else if (Nuvol.Correu != null && desant == null)
                 {
                     <div class="accions">
                         @if (t.NuvolId == null)
@@ -182,6 +195,18 @@
     private bool filtrePendent;
     private string? avis;
     private bool entrant, baixant, editant, esborrant;
+    private Desada? desant;
+    private string? resultat;
+
+    private sealed class Desada(int total)
+    {
+        public int Total => total;
+        public int Fetes, Noves, Repetides;
+        public bool Aturada;
+        public string? Error;
+    }
+
+    private List<Ruta> PerDesar => visibles.Where(r => r.NuvolId == null).ToList();
 
     private bool HiHaFiltres => text != "" || desDe != null || finsA != null || nomesZona || tipusTriats.Count > 0;
 
@@ -208,8 +233,8 @@
     [JSInvokable]
     public async Task Obrir(FitxerObert[] fitxers)
     {
-        if (mapa == null || Biblioteca.Carregant) return;
-        avis = null;
+        if (mapa == null || Biblioteca.Carregant || desant != null) return;
+        avis = resultat = null;
         var dibuixades = Biblioteca.Rutes.Count;
         var noves = await Biblioteca.Afegir(fitxers, mapa, Progres);
         await Progres();
@@ -283,6 +308,7 @@
             if (desades.Count == 0) return;
             await Dibuixar(desades);
             if (triada == null) await mapa!.InvokeVoidAsync("enquadrar", desades.Select(r => r.Id));
+            await Nuvol.CompletarPunts();
         }
         catch (NuvolException e) { avis = e.Message; }
         finally { baixant = false; }
@@ -291,18 +317,99 @@
     private async Task Sortir()
     {
         await Nuvol.Sortir();
+        avis = resultat = null;
         await TreureDeLaLlista(true);
     }
 
     private async Task Desar(Ruta r, DadesRuta d)
     {
         var desada = r.NuvolId == null
-            ? await Nuvol.Afegir(r, d, await Biblioteca.Contingut(r, mapa!))
+            ? await Nuvol.Afegir(r, d, await Biblioteca.Contingut(r, mapa!), Biblioteca.JaDesada)
             : await Nuvol.Canviar(r, d);
         desada = Biblioteca.Posar(desada, r);
         await mapa!.InvokeVoidAsync("treure", new[] { r.Id });
         await Dibuixar([desada]);
         await Triar(desada, false);
+    }
+
+    /// <summary>Desa totes les obertes que es veuen a la llista. Si es talla, es pot repetir: les que ja hi són no es dupliquen.</summary>
+    private async Task DesarTotes()
+    {
+        var cua = new Queue<Ruta>(PerDesar);
+        var d = desant = new Desada(cua.Count);
+        (avis, resultat) = (null, null);
+        await Destriar();
+        var jaHiSon = Biblioteca.Rutes.Select(r => r.Empremta).OfType<string>().ToHashSet();
+        List<int> fora = [];
+        List<Ruta> noves = [];
+        var seguides = 0;
+
+        // Unes quantes alhora, perquè gairebé tot el temps és esperar la xarxa
+        var feines = Enumerable.Range(0, 4).Select(_ => Fer()).ToList();
+        while (!Task.WhenAll(feines).IsCompleted)
+        {
+            await Task.WhenAny(Task.WhenAll(feines), Task.Delay(1000));
+            await Bolcar();
+        }
+        await Task.WhenAll(feines);
+        await Bolcar();
+        desant = null;
+
+        resultat = $"{d.Noves:N0} rutes desades." + (d.Repetides > 0 ? $" {d.Repetides:N0} ja les tenies." : "");
+        var falten = d.Total - d.Noves - d.Repetides;
+        if (falten > 0) avis = $"N'han quedat {falten:N0} sense desar." + (d.Error != null ? $" {d.Error}" : "") + " Pots tornar-ho a provar amb el mateix botó.";
+
+        async Task Fer()
+        {
+            while (!d.Aturada && cua.TryDequeue(out var r))
+            {
+                try
+                {
+                    noves.Add(Biblioteca.Posar(await AmbReintents(r), r));
+                    fora.Add(r.Id);
+                    d.Noves++;
+                    seguides = 0;
+                }
+                catch (JaDesadaException)
+                {
+                    Biblioteca.Treure(r);
+                    fora.Add(r.Id);
+                    d.Repetides++;
+                    seguides = 0;
+                }
+                catch (Exception e) when (e is NuvolException or JSException)
+                {
+                    d.Error = e is NuvolException ? e.Message : $"No s'ha pogut llegir «{r.Fitxer}».";
+                    // Si en fallen moltes seguides, no és cosa d'una ruta
+                    if (++seguides >= 8 || Nuvol.Correu == null) d.Aturada = true;
+                }
+                d.Fetes++;
+            }
+        }
+
+        async Task<Ruta> AmbReintents(Ruta r)
+        {
+            var nom = r.Nom.Length > 200 ? r.Nom[..200] : r.Nom;
+            var contingut = await Biblioteca.Contingut(r, mapa!);
+            for (var intent = 1; ; intent++)
+            {
+                try { return await Nuvol.Afegir(r, new DadesRuta(nom, r.Tipus, r.Data, r.Notes), contingut, jaHiSon.Contains); }
+                catch (NuvolException e) when (e.Passatger && intent < 4 && !d.Aturada) { await Task.Delay(intent * 1500); }
+            }
+        }
+
+        // Passa a la llista i al mapa el que s'ha desat des de l'última vegada
+        async Task Bolcar()
+        {
+            var (f, n) = (fora, noves);
+            (fora, noves) = ([], []);
+            if (f.Count > 0)
+            {
+                await mapa!.InvokeVoidAsync("treure", f);
+                await Dibuixar(n);
+            }
+            StateHasChanged();
+        }
     }
 
     private async Task Esborrar(Ruta r)
