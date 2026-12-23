@@ -18,7 +18,15 @@ Blazor WebAssembly (.NET 10) publicat a GitHub Pages: https://enmoreta.github.io
 - La columna `punts` té tots els punts amb les hores en format compacte (`Services/Compacte.cs`: 10 cm, 1 s; uns 7 kB per ruta), per buscar camins sense baixar els originals. No la demanis a la llista. Amb precisió d'1 m, el cercador perdia passades.
 - «Desa-les totes» (`DesarTotes` a `Pages/Home.razor`) puja 4 rutes alhora i reintenta els errors passatgers. Es pot repetir sense duplicar res.
 - `supabase-actiu.yml` evita que el projecte es posi en pausa.
-- `Services/CercadorCamins.cs` encara no té pantalla: és per a la fase de camins (segments propis). Provat amb 10 segments i 3.037 activitats.
+- En desar, si ja hi ha una ruta que comença gairebé a la mateixa hora i fa una distància semblant (`Biblioteca.Semblen`), avisa: és la mateixa sortida d'un altre fitxer. «Desa-les totes» se la salta.
+
+## Camins (segments propis)
+
+- Un camí és un tros d'una ruta. A `camins` s'hi desa la ruta d'origen sencera i quins punts en són l'inici i el final: així es poden tornar a moure, també enfora.
+- `Services/CercadorCamins.cs` troba les passades: comença a prop de l'inici, segueix el camí en el mateix sentit sense sortir del marge i arriba al final. Al revés no compta, i el temps inclou les parades. `PotPassar` descarta amb el traçat simplificat, abans de baixar punts. Provat amb 97 segments de Strava i 3.037 activitats: no perd cap passada. Si es toca, cal tornar-ho a comparar.
+- `Services/Camins.cs` busca el que falta: `camins.revisat` vol dir que ja s'ha buscat a totes les rutes, i `rutes.buscada`, que ja s'hi han buscat els camins. Es marca al final, i si es talla torna a començar aquell camí. Canviar l'inici, el final o el marge el torna a deixar pendent.
+- Si moltes rutes fan el 85 % del camí i no l'acaben, avisa que potser el final és en un mal lloc.
+- Cada activitat (córrer, caminar…) es classifica per separat.
 
 ## Codi
 

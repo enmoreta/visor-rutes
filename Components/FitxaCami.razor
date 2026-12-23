@@ -1,0 +1,105 @@
+@inject Biblioteca Biblioteca
+@inject Camins Camins
+
+<div class="titol">
+    <h2>@Cami.Nom</h2>
+    <button class="enllac" @onclick="EnTancar">Tanca</button>
+</div>
+<p>Camí · <b>@((llargada / 1000).ToString("N2")) km</b> · marge de @Cami.Marge m</p>
+@if (!Cami.Revisat)
+{
+    <p class="nota">@(Camins.Buscant ? "S'està buscant a les teves rutes…" : "Encara no s'ha acabat de buscar a les teves rutes.")</p>
+}
+@if (Camins.NoAcaben(Cami) is { } g)
+{
+    <p class="avis">@(g.Rutes) rutes més fan gairebé tot el camí, però no arriben al final. Gairebé totes arriben fins al metre @g.Metres.ToString("N0"): potser el final no és ben bé al camí.
+        @if (!Camins.Buscant)
+        {
+            <button class="enllac" @onclick="() => EnAjustar.InvokeAsync(g.Metres)">Prova d'acabar-lo allà</button>
+        }
+    </p>
+}
+@if (esborrant)
+{
+    <div class="accions">
+        <span>Vols esborrar aquest camí i les seves passades? Les rutes es queden.</span>
+        <button class="boto perill" @onclick="EnEsborrar">Esborra'l</button>
+        <button class="enllac" @onclick="() => esborrant = false">No</button>
+    </div>
+}
+else
+{
+    <div class="accions">
+        <button class="enllac" disabled="@Camins.Buscant" @onclick="() => EnAjustar.InvokeAsync(null)">Edita</button>
+        <button class="enllac" disabled="@Camins.Buscant" @onclick="() => esborrant = true">Esborra</button>
+    </div>
+}
+@if (files.Count > 0)
+{
+    <div class="tipus">
+        @foreach (var g2 in files.CountBy(f => f.Ruta.Tipus).OrderByDescending(x => x.Value))
+        {
+            <button class="@(g2.Key == tipus ? "triat" : "")" aria-pressed="@(g2.Key == tipus ? "true" : "false")" style="--color:@Tipus.Color(g2.Key)" @onclick="() => tipus = g2.Key">@Tipus.Nom(g2.Key) <small>@g2.Value</small></button>
+        }
+    </div>
+    <table class="passades">
+        <thead>
+            <tr>
+                <th>Lloc</th>
+                <th aria-sort="@(perData ? "none" : "ascending")"><button class="enllac" @onclick="() => perData = false">Temps</button></th>
+                <th>Ritme</th>
+                <th aria-sort="@(perData ? "descending" : "none")"><button class="enllac" @onclick="() => perData = true">Data</button></th>
+                <th>Ruta</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var f in Ordenades())
+            {
+                <tr @key="(f.Passada.RutaId, f.Passada.Ordre)" class="@(f.Lloc == 1 ? "millor" : "")">
+                    <td>@(f.Lloc?.ToString() ?? "–")</td>
+                    <td>@(f.Passada.Temps is { } t ? Text.Temps(t) : "Sense hores")</td>
+                    <td>@(f.Passada.Temps is { } r ? Text.Ritme(r, llargada, f.Ruta.Tipus) : "")</td>
+                    <td>@(f.Passada.Inici?.ToString("dd/MM/yyyy H:mm") ?? f.Ruta.Data?.ToString("dd/MM/yyyy") ?? "–")</td>
+                    <td><button class="enllac" @onclick="() => EnTriar.InvokeAsync(f.Ruta)">@f.Ruta.Nom</button></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+else if (Cami.Revisat)
+{
+    <p>Cap de les teves rutes desades fa aquest camí sencer en aquest sentit.</p>
+}
+
+@code {
+    [Parameter, EditorRequired] public required Cami Cami { get; set; }
+    [Parameter] public EventCallback EnTancar { get; set; }
+    [Parameter] public EventCallback EnEsborrar { get; set; }
+
+    /// <summary>Editar-lo. Si porta un número, proposa acabar-lo en aquell metre.</summary>
+    [Parameter] public EventCallback<double?> EnAjustar { get; set; }
+    [Parameter] public EventCallback<Ruta> EnTriar { get; set; }
+
+    private sealed record Fila(PassadaDesada Passada, Ruta Ruta, int? Lloc = null);
+
+    private List<Fila> files = [];
+    private string tipus = "";
+    private bool perData, esborrant;
+    private double llargada;
+
+    protected override void OnParametersSet()
+    {
+        llargada = Cami.Tros.Zip(Cami.Tros.Skip(1), Geo.Metres).Sum();
+        var rutes = Biblioteca.Rutes.Where(r => r.NuvolId != null).ToDictionary(r => r.NuvolId!.Value);
+        files = [.. Camins.De(Cami).Where(p => rutes.ContainsKey(p.RutaId)).Select(p => new Fila(p, rutes[p.RutaId]))];
+        // Cada activitat va per separat: comença per la que té més passades
+        if (files.All(f => f.Ruta.Tipus != tipus)) tipus = files.CountBy(f => f.Ruta.Tipus).OrderByDescending(x => x.Value).FirstOrDefault().Key ?? "";
+    }
+
+    private IEnumerable<Fila> Ordenades()
+    {
+        var perTemps = files.Where(f => f.Ruta.Tipus == tipus).OrderBy(f => f.Passada.Temps ?? TimeSpan.MaxValue)
+            .Select((f, i) => f with { Lloc = f.Passada.Temps == null ? null : i + 1 }).ToList();
+        return perData ? perTemps.OrderByDescending(f => f.Passada.Inici ?? f.Ruta.Data) : perTemps;
+    }
+}

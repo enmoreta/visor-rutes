@@ -19,6 +19,10 @@ public class NuvolException(string missatge, bool passatger = false) : Exception
 
 public sealed class JaDesadaException() : NuvolException("Aquesta ruta ja la tens desada.");
 
+/// <summary>N'hi ha una de desada que sembla la mateixa sortida, d'un altre fitxer.</summary>
+public sealed class SemblantException(Ruta altra) : NuvolException(
+    $"Sembla que aquesta sortida ja la tens: «{altra.Nom}», del {altra.Data:d/M/yyyy} a les {altra.Data:H:mm} ({altra.Metres / 1000:N2} km). Si la deses igualment, les seves passades comptaran dues vegades.");
+
 /// <summary>El que es pot editar d'una ruta desada.</summary>
 public sealed record DadesRuta(string Nom, string Tipus, DateTime? Data, string Notes);
 
@@ -26,11 +30,11 @@ public sealed record DadesRuta(string Nom, string Tipus, DateTime? Data, string 
 /// Les rutes desades a Supabase. La URL i la clau són públiques per disseny: qui pot veure què
 /// ho decideixen les regles de la base de dades (supabase/*.sql).
 /// </summary>
-public sealed class Nuvol(HttpClient http, IConfiguration config, IJSRuntime js)
+public sealed partial class Nuvol(HttpClient http, IConfiguration config, IJSRuntime js)
 {
     private const string ClauSessio = "sessio-visor-rutes";
     private const int PerPagina = 500;
-    private const string Camps = "id,nom,tipus,data,metres,pujada,temps_s,notes,fitxer,empremta,tracat";   // tot menys els punts, que ocupen molt
+    private const string Camps = "id,nom,tipus,data,metres,pujada,temps_s,notes,fitxer,empremta,tracat,buscada";   // tot menys els punts, que ocupen molt
     private readonly string url = (config["Supabase:Url"] ?? "").TrimEnd('/'), clau = config["Supabase:Clau"] ?? "";
     private readonly SemaphoreSlim torn = new(1, 1);
     private Sessio? sessio;
@@ -59,7 +63,8 @@ public sealed class Nuvol(HttpClient http, IConfiguration config, IJSRuntime js)
         [property: JsonPropertyName("notes")] string Notes,
         [property: JsonPropertyName("fitxer")] string Fitxer,
         [property: JsonPropertyName("empremta")] string Empremta,
-        [property: JsonPropertyName("tracat")] int[][] Tracat);
+        [property: JsonPropertyName("tracat")] int[][] Tracat,
+        [property: JsonPropertyName("buscada")] bool Buscada);
 
     private sealed record FilaFitxer([property: JsonPropertyName("id")] Guid Id, [property: JsonPropertyName("fitxer")] string Fitxer);
 
@@ -141,12 +146,13 @@ public sealed class Nuvol(HttpClient http, IConfiguration config, IJSRuntime js)
         }
     }
 
-    /// <summary>Puja el fitxer i en crea la fitxa. <paramref name="jaHiEs"/> diu si una empremta ja és entre les desades.</summary>
-    public async Task<Ruta> Afegir(Ruta r, DadesRuta d, byte[] contingut, Func<string, bool> jaHiEs)
+    /// <summary>Puja el fitxer i en crea la fitxa. <paramref name="jaHiEs"/> diu si una empremta ja és entre les desades; <paramref name="semblant"/>, si n'hi ha una que sembla la mateixa sortida.</summary>
+    public async Task<Ruta> Afegir(Ruta r, DadesRuta d, byte[] contingut, Func<string, bool> jaHiEs, Func<Ruta?> semblant)
     {
         var original = Lector.Descomprimir(contingut);
         var empremta = Convert.ToHexStringLower(SHA256.HashData(original));
         if (jaHiEs(empremta)) throw new JaDesadaException();
+        if (semblant() is { } altra) throw new SemblantException(altra);
         var punts = Compacte.Codificar(Lector.Llegir(r.Fitxer, original));
         var s = await Vigent();
 
@@ -222,6 +228,7 @@ public sealed class Nuvol(HttpClient http, IConfiguration config, IJSRuntime js)
         Temps = f.Temps is { } t ? TimeSpan.FromSeconds(t) : null,
         Notes = f.Notes,
         Empremta = f.Empremta,
+        Buscada = f.Buscada,
         Trams = f.Tracat,
         Limits = Zona.De(f.Tracat),
     };
@@ -235,11 +242,12 @@ public sealed class Nuvol(HttpClient http, IConfiguration config, IJSRuntime js)
 
     // ---- Peticions ----
 
-    private async Task<T?> Demanar<T>(HttpMethod metode, string cami, HttpContent? cos = null, bool tornar = false)
+    private async Task<T?> Demanar<T>(HttpMethod metode, string cami, HttpContent? cos = null, bool tornar = false, string? prefer = null)
     {
         var s = await Vigent();
         var p = new HttpRequestMessage(metode, url + cami) { Content = cos };
-        if (tornar) p.Headers.Add("Prefer", "return=representation");
+        if (tornar) prefer = "return=representation";
+        if (prefer != null) p.Headers.Add("Prefer", prefer);
         using var r = await Enviar(p, s.Acces);
         await Comprovar(r);
         var text = await r.Content.ReadAsStringAsync();

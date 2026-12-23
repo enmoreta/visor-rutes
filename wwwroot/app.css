@@ -88,3 +88,22 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .accions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 6px; }
 .boto.perill { border-color: #a61e1e; background: #a61e1e; color: #fff; }
 .notes { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.formulari .fila label.curt { flex: 0 0 90px; }
+.formulari input[type=range] { padding: 0; border: 0; accent-color: #7048e8; }
+.pestanyes { display: flex; gap: 4px; margin-top: 10px; }
+.pestanyes button { flex: 1; padding: 5px; border: 1px solid var(--vora); border-radius: 6px; background: #fff; }
+.pestanyes button[aria-pressed=true] { border-color: var(--accent); background: #dcebf8; font-weight: 600; }
+.fitxa { max-height: 50vh; overflow-y: auto; }
+.fitxa .tipus { margin-top: 8px; }
+.passades { width: 100%; margin-top: 6px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.passades th { position: sticky; top: -10px; background: #fff; color: var(--suau); font-size: 12px; font-weight: 400; text-align: left; }
+.passades td, .passades th { padding: 3px 10px 3px 0; border-bottom: 1px solid #eceff1; white-space: nowrap; }
+.passades td:last-child { width: 100%; white-space: normal; }
+.passades td .enllac { padding: 0; text-align: left; white-space: normal; }
+.passades .millor { font-weight: 600; }
+.passos { margin: 6px 0 0; padding: 0; list-style: none; }
+.passos li { margin-top: 2px; }
+.bola { border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #212529; cursor: grab; }
+.bola.inici { background: #2b8a3e; }
+.bola.final { background: #212529; }

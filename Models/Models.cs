@@ -29,6 +29,9 @@ public sealed record Ruta
     /// <summary>SHA-256 del fitxer, només a les desades.</summary>
     public string? Empremta { get; init; }
 
+    /// <summary>Ja s'hi han buscat els camins. Només a les desades.</summary>
+    public bool Buscada { get; set; }
+
     /// <summary>Traçat simplificat: per a cada tram, lat, lon, lat, lon… en graus × 100.000.</summary>
     public required int[][] Trams { get; init; }
     public required Zona Limits { get; init; }

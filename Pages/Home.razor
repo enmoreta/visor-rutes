@@ -2,6 +2,7 @@
 @implements IAsyncDisposable
 @inject Biblioteca Biblioteca
 @inject Nuvol Nuvol
+@inject Camins Camins
 @inject IJSRuntime JS
 
 <PageTitle>Visor de rutes</PageTitle>
@@ -54,6 +55,11 @@
             {
                 <p class="nota">Baixant les teves rutes…</p>
             }
+            @if (Camins.Buscant)
+            {
+                <progress max="@Math.Max(1, Camins.Total)" value="@Camins.Fets"></progress>
+                <p class="nota">@Camins.Buscat: @Camins.Fets de @Camins.Total</p>
+            }
             @if (avis != null)
             {
                 <p class="avis" role="alert">@avis</p>
@@ -63,9 +69,32 @@
                 <progress max="@Math.Max(1, Biblioteca.Total)" value="@Biblioteca.Fets"></progress>
                 <p class="nota">Llegint fitxers: @Biblioteca.Fets de @Biblioteca.Total</p>
             }
+            @if (Nuvol.Correu != null)
+            {
+                <div class="pestanyes">
+                    <button aria-pressed="@(veureCamins ? "false" : "true")" @onclick="() => veureCamins = false">Rutes</button>
+                    <button aria-pressed="@(veureCamins ? "true" : "false")" @onclick="() => veureCamins = true">Camins@(Camins.Tots.Count > 0 ? $" ({Camins.Tots.Count})" : "")</button>
+                </div>
+            }
         </header>
 
-        @if (Biblioteca.Rutes.Count > 1)
+        @if (veureCamins)
+        {
+            <div class="llista">
+                @foreach (var c in Camins.Tots.OrderBy(c => c.Nom, StringComparer.CurrentCultureIgnoreCase))
+                {
+                    <button class="ruta @(c.Id == cami?.Id ? "triada" : "")" style="--color:#7048e8" @key="c.Id" @onclick="() => TriarCami(c)">
+                        <span class="nom" title="@c.Nom">@c.Nom</span>
+                        <span class="xifres">@(c.Revisat ? Passades(Camins.De(c).Count()) : "Pendent de buscar")</span>
+                    </button>
+                }
+                @if (Camins.Tots.Count == 0)
+                {
+                    <p class="nota buit">Un camí és un tros de recorregut per comparar-hi els temps de cada vegada que hi passes. Per fer-ne un, tria una ruta (o obre un GPX) i prem «Fes-ne un camí».</p>
+                }
+            </div>
+        }
+        @if (!veureCamins && Biblioteca.Rutes.Count > 1)
         {
             <section class="filtres">
                 <input type="search" @bind="text" @bind:event="oninput" @bind:after="Filtrar" placeholder="Cerca pel nom" aria-label="Cerca pel nom" />
@@ -102,7 +131,7 @@
             <p class="resum"><b>@visibles.Count.ToString("N0")</b> rutes · @((visibles.Sum(r => r.Metres) / 1000).ToString("N0")) km · +@visibles.Sum(r => r.Pujada ?? 0).ToString("N0") m</p>
         }
 
-        <div class="llista" id="llista">
+        <div class="llista" id="llista" hidden="@veureCamins">
             <Virtualize Items="visibles" ItemSize="AltFila" Context="r">
                 <button class="ruta @(r.Id == triada?.Id ? "triada" : "")" style="--color:@Tipus.Color(r.Tipus)" @key="r.Id" @onclick="() => Triar(r, true)">
                     <span class="nom" title="@r.Nom">@r.Nom</span>
@@ -135,12 +164,21 @@
 
     <main>
         <div id="mapa"></div>
-        <section class="fitxa" hidden="@(triada == null)">
-            @if (triada is { } t)
+        <section class="fitxa" hidden="@(triada == null && cami == null && edicio == null)">
+            @if (edicio != null)
+            {
+                <h2>@(edicio.Existent == null ? "Camí nou" : "Edita el camí")</h2>
+                <FormCami @key="edicio" E="edicio" EnDesar="DesarCami" EnMoure="MoureTros" EnTancar="DeixarEdicio" />
+            }
+            else if (triada == null && cami is { } c)
+            {
+                <FitxaCami @key="c.Id" Cami="c" EnTancar="TancarCami" EnEsborrar="() => EsborrarCami(c)" EnAjustar="m => EditarCami(c, m)" EnTriar="r => Triar(r, false)" />
+            }
+            else if (triada is { } t)
             {
                 <div class="titol">
                     <h2>@t.Nom</h2>
-                    <button class="enllac" @onclick="Destriar">Tanca</button>
+                    <button class="enllac" @onclick="Destriar">@(cami == null ? "Tanca" : $"Torna a «{cami.Nom}»")</button>
                 </div>
                 <p>@Tipus.Nom(t.Tipus) · @(t.Data?.ToString("d MMMM yyyy, H:mm") ?? "Sense data") · <b>@Km(t)</b>@if (t.Pujada is { } p) { <text> · <b>+@p.ToString("N0") m</b></text> }@if (t.Temps is { } h) { <text> · <b>@((int)h.TotalHours):@h.ToString("mm\\:ss")</b></text> }</p>
                 @if (t.Notes != "")
@@ -148,9 +186,18 @@
                     <p class="notes">@t.Notes</p>
                 }
                 <p class="nota">@t.Fitxer</p>
+                @if (t.NuvolId != null && CaminsDe(t) is { Count: > 0 } seus)
+                {
+                    <ul class="passos">
+                        @foreach (var (c2, p2, lloc, quantes) in seus)
+                        {
+                            <li><button class="enllac" @onclick="() => TriarCami(c2)">@c2.Nom</button> @(p2.Temps is { } h2 ? $"{Text.Temps(h2)} · {lloc}a de {quantes}" : "sense hores")</li>
+                        }
+                    </ul>
+                }
                 @if (editant)
                 {
-                    <FormRuta @key="t.Id" Ruta="t" EnDesar="d => Desar(t, d)" EnTancar="() => editant = false" />
+                    <FormRuta @key="t.Id" Ruta="t" EnDesar="(d, igualment) => Desar(t, d, igualment)" EnTancar="() => editant = false" />
                 }
                 else if (Nuvol.Correu != null && desant == null)
                 {
@@ -158,6 +205,7 @@
                         @if (t.NuvolId == null)
                         {
                             <button class="boto principal" @onclick="() => editant = true">Desa la ruta</button>
+                            <button class="enllac" disabled="@(sencera == null)" @onclick="() => FerCami(t)">Fes-ne un camí</button>
                         }
                         else if (esborrant)
                         {
@@ -167,6 +215,7 @@
                         }
                         else
                         {
+                            <button class="enllac" disabled="@(sencera == null)" @onclick="() => FerCami(t)">Fes-ne un camí</button>
                             <button class="enllac" @onclick="() => editant = true">Edita</button>
                             <button class="enllac" @onclick="() => esborrant = true">Esborra</button>
                         }
@@ -199,10 +248,15 @@
     private string? resultat;
     private int sortides;
 
+    private bool veureCamins;
+    private Cami? cami;                     // es queda triat mentre es mira una de les seves rutes
+    private FormCami.Edicio? edicio;
+    private Tracat? sencera;                // la ruta triada, amb tots els punts
+
     private sealed class Desada(int total)
     {
         public int Total => total;
-        public int Fetes, Noves, Repetides;
+        public int Fetes, Noves, Repetides, Semblants;
         public bool Aturada;
         public string? Error;
     }
@@ -309,13 +363,18 @@
             var llista = await Nuvol.Llistar();
             if (vegada != sortides) return;     // ha sortit mentre es baixaven
             var desades = llista.Select(r => Biblioteca.Posar(r)).ToList();
-            if (desades.Count == 0) return;
-            await Dibuixar(desades);
-            if (triada == null) await mapa!.InvokeVoidAsync("enquadrar", desades.Select(r => r.Id));
-            await Nuvol.CompletarPunts();
+            if (desades.Count > 0)
+            {
+                await Dibuixar(desades);
+                if (triada == null) await mapa!.InvokeVoidAsync("enquadrar", desades.Select(r => r.Id));
+                await Nuvol.CompletarPunts();
+            }
+            await Camins.Carregar();
+            carregats = vegada == sortides;
         }
         catch (NuvolException e) { if (vegada == sortides) avis = e.Message; }
         finally { baixant = false; }
+        await BuscarCamins();
     }
 
     private async Task Sortir()
@@ -324,20 +383,25 @@
         sortides++;
         resultat = null;
         editant = esborrant = false;
+        Camins.Buidar();
+        veureCamins = carregats = false;
+        await TancarCami();
         await TreureDeLaLlista(true);
         await TreureDeLaLlista(false);
         await Nuvol.Sortir();
     }
 
-    private async Task Desar(Ruta r, DadesRuta d)
+    private async Task Desar(Ruta r, DadesRuta d, bool igualment)
     {
         var desada = r.NuvolId == null
-            ? await Nuvol.Afegir(r, d, await Biblioteca.Contingut(r, mapa!), Biblioteca.JaDesada)
+            ? await Nuvol.Afegir(r, d, await Biblioteca.Contingut(r, mapa!), Biblioteca.JaDesada,
+                () => igualment ? null : Biblioteca.Semblant(d.Data, r.Metres))
             : await Nuvol.Canviar(r, d);
         desada = Biblioteca.Posar(desada, r);
         await mapa!.InvokeVoidAsync("treure", new[] { r.Id });
         await Dibuixar([desada]);
         await Triar(desada, false);
+        _ = BuscarCamins();     // sense esperar-ho: el formulari ja s'ha de poder tancar
     }
 
     /// <summary>Desa totes les obertes que es veuen a la llista. Si es talla, es pot repetir: les que ja hi són no es dupliquen.</summary>
@@ -349,7 +413,7 @@
         await Destriar();
         var jaHiSon = Biblioteca.Rutes.Select(r => r.Empremta).OfType<string>().ToHashSet();
         List<int> fora = [];
-        List<Ruta> noves = [];
+        List<Ruta> noves = [], enCurs = [];
         var seguides = 0;
 
         // Unes quantes alhora, perquè gairebé tot el temps és esperar la xarxa
@@ -363,9 +427,12 @@
         await Bolcar();
         desant = null;
 
-        resultat = $"{d.Noves:N0} rutes desades." + (d.Repetides > 0 ? $" {d.Repetides:N0} ja les tenies." : "");
-        var falten = d.Total - d.Noves - d.Repetides;
+        resultat = (d.Noves == 1 ? "1 ruta desada." : $"{d.Noves:N0} rutes desades.") + (d.Repetides > 0 ? $" {d.Repetides:N0} ja les tenies." : "")
+            + (d.Semblants > 0 ? $" {d.Semblants:N0} no s'han desat perquè sembla que ja les tens, d'un altre fitxer: són a la llista com a «Sense desar», i les pots desar una a una." : "");
+        var falten = d.Total - d.Noves - d.Repetides - d.Semblants;
         if (falten > 0) avis = $"N'han quedat {falten:N0} sense desar." + (d.Error != null ? $" {d.Error}" : "") + " Pots tornar-ho a provar amb el mateix botó.";
+
+        await BuscarCamins();
 
         async Task Fer()
         {
@@ -385,12 +452,14 @@
                     d.Repetides++;
                     seguides = 0;
                 }
+                catch (SemblantException) { d.Semblants++; }
                 catch (Exception e) when (e is NuvolException or JSException)
                 {
                     d.Error = e is NuvolException ? e.Message : $"No s'ha pogut llegir «{r.Fitxer}».";
                     // Si en fallen moltes seguides, no és cosa d'una ruta
                     if (++seguides >= 8 || Nuvol.Correu == null) d.Aturada = true;
                 }
+                enCurs.Remove(r);
                 d.Fetes++;
             }
         }
@@ -399,12 +468,16 @@
         {
             var nom = r.Nom.Length > 200 ? r.Nom[..200] : r.Nom;
             var contingut = await Biblioteca.Contingut(r, mapa!);
+            enCurs.Add(r);
             for (var intent = 1; ; intent++)
             {
-                try { return await Nuvol.Afegir(r, new DadesRuta(nom, r.Tipus, r.Data, r.Notes), contingut, jaHiSon.Contains); }
+                try { return await Nuvol.Afegir(r, new DadesRuta(nom, r.Tipus, r.Data, r.Notes), contingut, jaHiSon.Contains, () => Semblant(r)); }
                 catch (NuvolException e) when (e.Passatger && intent < 4 && !d.Aturada) { await Task.Delay(intent * 1500); }
             }
         }
+
+        // També mira les que s'estan pujant ara mateix, que encara no són a la llista
+        Ruta? Semblant(Ruta r) => Biblioteca.Semblant(r.Data, r.Metres) ?? enCurs.TakeWhile(x => x != r).FirstOrDefault(x => Biblioteca.Semblen(r.Data, r.Metres, x));
 
         // Passa a la llista i al mapa el que s'ha desat des de l'última vegada
         async Task Bolcar()
@@ -426,9 +499,130 @@
         {
             await Nuvol.Esborrar(r);
             Biblioteca.Treure(r);
+            Camins.Oblidar(r);
             triada = null;
             await mapa!.InvokeVoidAsync("treure", new[] { r.Id });
             Refrescar();
+        }
+        catch (NuvolException e) { avis = e.Message; }
+    }
+
+    // ---- Camins ----
+
+    private bool carregats;     // sense els camins desats no es pot saber què falta buscar
+
+    private async Task BuscarCamins()
+    {
+        if (!carregats) return;
+        var vegada = sortides;
+        try { await Camins.BuscarPendents(() => { StateHasChanged(); return Task.CompletedTask; }); }
+        catch (NuvolException e) { if (vegada == sortides) avis = $"No s'han acabat de buscar els camins: es continuarà la propera vegada. {e.Message}"; }
+        if (cami != null) cami = Camins.Tots.FirstOrDefault(c => c.Id == cami.Id);
+        StateHasChanged();
+    }
+
+    private static string Passades(int n) => n switch { 0 => "Cap passada", 1 => "1 passada", _ => $"{n:N0} passades" };
+
+    private static double[][] Linia(IEnumerable<Punt> punts) => [.. punts.Select(p => new[] { Math.Round(p.Lat, 6), Math.Round(p.Lon, 6) })];
+
+    /// <summary>Els camins que fa una ruta, amb el lloc que hi ocupa entre les de la mateixa activitat.</summary>
+    private List<(Cami Cami, PassadaDesada Passada, int Lloc, int Quantes)> CaminsDe(Ruta r)
+    {
+        if (!Camins.De(r).Any()) return [];
+        var tipus = Biblioteca.Rutes.Where(x => x.NuvolId != null && x.Tipus == r.Tipus).Select(x => x.NuvolId!.Value).ToHashSet();
+        return [.. Camins.De(r).Join(Camins.Tots, p => p.CamiId, c => c.Id, (p, c) =>
+        {
+            var temps = Camins.De(c).Where(x => x.Temps != null && tipus.Contains(x.RutaId)).ToList();
+            return (c, p, temps.Count(x => x.Temps < p.Temps) + 1, temps.Count);
+        }).OrderBy(x => x.p.Inici)];
+    }
+
+    private async Task TriarCami(Cami c)
+    {
+        if (edicio != null) await DeixarEdicio();
+        await Destriar();
+        cami = c;
+        StateHasChanged();      // la fitxa ha de ser a lloc abans d'enquadrar el mapa
+        await mapa!.InvokeVoidAsync("cami", Linia(c.Tros), true);
+    }
+
+    private async Task TancarCami()
+    {
+        cami = null;
+        edicio = null;
+        if (mapa != null) await mapa.InvokeVoidAsync("treureCami");
+    }
+
+    private Task FerCami(Ruta r)
+    {
+        var punts = sencera!.Trams.SelectMany(t => t).Select(p => p with { Hora = null }).ToList();
+        return Retallar(new FormCami.Edicio { Punts = punts, Metres = Acumulats(punts), Nom = r.Nom, Ultim = punts.Count - 1 });
+    }
+
+    private Task EditarCami(Cami c, double? finsA)
+    {
+        var metres = Acumulats(c.Punts);
+        var ultim = finsA is { } m ? Math.Max(c.Primer + 1, Array.FindLastIndex(metres, x => x <= metres[c.Primer] + m)) : c.Ultim;
+        return Retallar(new FormCami.Edicio { Existent = c, Punts = c.Punts, Metres = metres, Nom = c.Nom, Marge = c.Marge, Primer = c.Primer, Ultim = ultim });
+    }
+
+    private static double[] Acumulats(List<Punt> punts)
+    {
+        var m = new double[punts.Count];
+        for (var i = 1; i < m.Length; i++) m[i] = m[i - 1] + Geo.Metres(punts[i - 1], punts[i]);
+        return m;
+    }
+
+    private async Task Retallar(FormCami.Edicio e)
+    {
+        edicio = e;
+        StateHasChanged();
+        await mapa!.InvokeVoidAsync("retallar", Linia(e.Punts), e.Primer, e.Ultim);
+    }
+
+    private async Task MoureTros() => await mapa!.InvokeVoidAsync("moureTros", edicio!.Primer, edicio.Ultim);
+
+    [JSInvokable]
+    public void TrosMogut(int primer, int ultim)
+    {
+        if (edicio == null) return;
+        (edicio.Primer, edicio.Ultim) = (primer, ultim);
+        StateHasChanged();
+    }
+
+    private async Task DeixarEdicio()
+    {
+        var (abans, ruta) = (edicio?.Existent, triada);
+        edicio = null;
+        if (abans != null) await TriarCami(abans);
+        else
+        {
+            await mapa!.InvokeVoidAsync("treureCami");
+            if (cami != null) await mapa!.InvokeVoidAsync("cami", Linia(cami.Tros), false);
+            if (ruta != null) await Triar(ruta, false);
+        }
+    }
+
+    private async Task DesarCami()
+    {
+        var e = edicio!;
+        var c = new Cami
+        {
+            Id = e.Existent?.Id ?? Guid.NewGuid(), Nom = e.Nom.Trim(), Punts = e.Punts, Primer = e.Primer, Ultim = e.Ultim,
+            Marge = e.Marge, Revisat = e.Existent?.Revisat ?? false,
+        };
+        await (e.Existent == null ? Camins.Afegir(c) : Camins.Canviar(c));
+        edicio = null;
+        await TriarCami(Camins.Tots.First(x => x.Id == c.Id));
+        _ = BuscarCamins();
+    }
+
+    private async Task EsborrarCami(Cami c)
+    {
+        try
+        {
+            await Camins.Esborrar(c);
+            await TancarCami();
         }
         catch (NuvolException e) { avis = e.Message; }
     }
@@ -474,7 +668,9 @@
     private async Task Triar(Ruta r, bool enquadrar)
     {
         if (mapa == null) return;
+        if (edicio != null) await DeixarEdicio();
         triada = r;
+        sencera = null;
         editant = esborrant = false;
         StateHasChanged();      // la fitxa ha de ser a lloc abans d'enquadrar el mapa
         await mapa.InvokeVoidAsync("triar", r.Id, enquadrar);
@@ -491,7 +687,8 @@
             avis = e.Message;
             return;
         }
-        if (triada?.Id != r.Id) return;
+        if (triada?.Id != r.Id || edicio != null) return;
+        sencera = t;
 
         // Cada punt: lat, lon, metres des de la sortida, altitud (o null)
         double metres = 0;
@@ -500,6 +697,7 @@
             if (i > 0) metres += Geo.Metres(tram[i - 1], p);
             return new double?[] { Math.Round(p.Lat, 6), Math.Round(p.Lon, 6), Math.Round(metres), p.Ele is { } e ? Math.Round(e, 1) : null };
         }).ToArray()).ToArray());
+        StateHasChanged();
     }
 
     private async Task Destriar()
@@ -511,7 +709,7 @@
     [JSInvokable]
     public async Task ClicAlMapa(int id)
     {
-        if (Biblioteca.Rutes.FirstOrDefault(r => r.Id == id) is not { } ruta) return;
+        if (edicio != null || Biblioteca.Rutes.FirstOrDefault(r => r.Id == id) is not { } ruta) return;
         await Triar(ruta, false);
         StateHasChanged();
         var fila = visibles.FindIndex(r => r.Id == id);

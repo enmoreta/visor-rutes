@@ -17,20 +17,20 @@
         <p class="avis" role="alert">@error</p>
     }
     <div class="accions">
-        <button class="boto principal" disabled="@enviant">@(enviant ? "Desant…" : "Desa")</button>
+        <button class="boto principal" disabled="@enviant">@(enviant ? "Desant…" : semblant ? "Desa-la igualment" : "Desa")</button>
         <button type="button" class="enllac" @onclick="EnTancar">Cancel·la</button>
     </div>
 </form>
 
 @code {
     [Parameter, EditorRequired] public required Ruta Ruta { get; set; }
-    [Parameter, EditorRequired] public required Func<DadesRuta, Task> EnDesar { get; set; }
+    [Parameter, EditorRequired] public required Func<DadesRuta, bool, Task> EnDesar { get; set; }
     [Parameter] public EventCallback EnTancar { get; set; }
 
     private string nom = "", tipus = "", notes = "";
     private DateTime? data;
     private string? error;
-    private bool enviant;
+    private bool enviant, semblant;    // semblant: ja ha avisat que la sortida sembla repetida
 
     protected override void OnInitialized() => (nom, tipus, data, notes) = (Ruta.Nom, Ruta.Tipus, Ruta.Data, Ruta.Notes);
 
@@ -39,7 +39,8 @@
         if (enviant) return;
         if (string.IsNullOrWhiteSpace(nom)) { error = "Posa-hi una descripció."; return; }
         (enviant, error) = (true, null);
-        try { await EnDesar(new DadesRuta(nom, tipus, data, notes)); }
+        try { await EnDesar(new DadesRuta(nom, tipus, data, notes), semblant); }
+        catch (SemblantException e) { (error, semblant) = (e.Message, true); }
         catch (NuvolException e) { error = e.Message; }
         catch (JSException) { error = $"Ja no es pot llegir «{Ruta.Fitxer}». Torna'l a obrir."; }
         finally { enviant = false; }

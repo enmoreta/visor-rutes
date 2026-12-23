@@ -16,11 +16,13 @@ public sealed class CercadorCamins
     private const double ForaSeguits = 60;     // metres seguits que es pot sortir del marge
     private const double ForaTotal = 0.10;     // part del camí que es pot fer fora del marge
 
+    public const double GairebeTot = 0.85;     // qui arriba fins aquí i no acaba, «gairebé» ha fet el camí
+
     private const double SaltMaxim = 150;      // tros de camí que es pot saltar de cop (p. ex. una anada i tornada curta)
 
     private readonly double lat0, lon0, kx, marge;
     private readonly double[] cx, cy, cs;      // el camí en metres, i la distància des de l'inici
-    private readonly Zona extrems;
+    private readonly (double X, double Y) gairebeFinal;
 
     public double Llargada => cs[^1];
 
@@ -41,17 +43,39 @@ public sealed class CercadorCamins
         cx = [.. p.Select(q => q.X)];
         cy = [.. p.Select(q => q.Y)];
         cs = [.. p.Select(q => q.S)];
-        double gLat = marge / MetresGrau, gLon = marge / kx;
-        extrems = new Zona(Math.Min(cami[0].Lat, cami[^1].Lat) + gLat, Math.Min(cami[0].Lon, cami[^1].Lon) + gLon,
-            Math.Max(cami[0].Lat, cami[^1].Lat) - gLat, Math.Max(cami[0].Lon, cami[^1].Lon) - gLon);
+        var k = 1;
+        while (k < cs.Length - 1 && cs[k] < Llargada * GairebeTot) k++;
+        gairebeFinal = (cx[k], cy[k]);
     }
 
-    /// <summary>Descarta de pressa les rutes que no arriben a l'inici i al final.</summary>
-    public bool PotPassar(Zona ruta) =>
-        ruta.Sud <= extrems.Sud && ruta.Oest <= extrems.Oest && ruta.Nord >= extrems.Nord && ruta.Est >= extrems.Est;
+    /// <summary>
+    /// Mira, amb el traçat simplificat, si la ruta passa per l'inici i a la vora de gairebé el final.
+    /// No exigeix el final: així també se sap quantes es perden als últims metres.
+    /// </summary>
+    public bool PotPassar(Ruta ruta) => Passa(ruta, 0, 0, marge + 10) && Passa(ruta, gairebeFinal.X, gairebeFinal.Y, marge + SaltMaxim);
 
-    public List<Passada> Buscar(Tracat ruta)
+    private bool Passa(Ruta ruta, double x, double y, double metres)
     {
+        double lat = lat0 + y / MetresGrau, lon = lon0 + x / kx, gLat = metres / MetresGrau, gLon = metres / kx;
+        if (!ruta.Limits.Toca(new Zona(lat - gLat, lon - gLon, lat + gLat, lon + gLon))) return false;
+        foreach (var t in ruta.Trams)
+            for (var i = 0; i + 1 < t.Length; i += 2)
+            {
+                var (bx, by) = Pla(new Punt(t[i] / 1e5, t[i + 1] / 1e5, null, null));
+                var (ax, ay) = i == 0 ? (bx, by) : Pla(new Punt(t[i - 2] / 1e5, t[i - 1] / 1e5, null, null));
+                double dx = bx - ax, dy = by - ay, llarg2 = dx * dx + dy * dy;
+                var u = llarg2 == 0 ? 0 : Math.Clamp(((x - ax) * dx + (y - ay) * dy) / llarg2, 0, 1);
+                if (Distancia(x, y, ax + u * dx, ay + u * dy) <= metres) return true;
+            }
+        return false;
+    }
+
+    public List<Passada> Buscar(Tracat ruta) => Buscar(ruta, out _);
+
+    /// <param name="finsOn">Fins a quin metre del camí ha arribat la ruta que més l'ha seguit.</param>
+    public List<Passada> Buscar(Tracat ruta, out double finsOn)
+    {
+        finsOn = 0;
         List<Passada> passades = [];
         foreach (var tram in ruta.Trams)
         {
@@ -63,7 +87,7 @@ public sealed class CercadorCamins
                 var inici = i;
                 for (; i < r.Length && Distancia(r[i].X, r[i].Y, 0, 0) <= marge; i++)
                     if (Distancia(r[i].X, r[i].Y, 0, 0) <= Distancia(r[inici].X, r[inici].Y, 0, 0)) inici = i;
-                if (Seguir(r, inici) is not { } f) continue;
+                if (Seguir(r, inici, ref finsOn) is not { } f) continue;
                 passades.Add(f.Passada);
                 // Un camí circular acaba on comença: el final d'una volta pot ser l'inici de la següent
                 i = Math.Max(inici, f.Final - (int)(2 * marge / Pas) - 1);
@@ -76,7 +100,7 @@ public sealed class CercadorCamins
 
     private readonly record struct Mostra(double X, double Y, double S, DateTime? Hora);
 
-    private (Passada Passada, int Final)? Seguir(Mostra[] r, int inici)
+    private (Passada Passada, int Final)? Seguir(Mostra[] r, int inici, ref double finsOn)
     {
         double s = 0, fora = 0, foraTotal = 0, desviacio = 0;
         var tros = 0;
@@ -102,6 +126,7 @@ public sealed class CercadorCamins
             if (d <= marge)
             {
                 s = Math.Max(s, on);
+                finsOn = Math.Max(finsOn, s);
                 fora = 0;
                 desviacio += d;
                 n++;

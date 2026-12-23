@@ -1,0 +1,67 @@
+<form class="formulari" @onsubmit="Enviar">
+    <p class="nota">Arrossega les boles verda i negra del mapa, o fes servir les barres, per triar on comença i on acaba.</p>
+    <div class="fila">
+        <label>Inici: km @Km(E.Primer) <input type="range" min="0" max="@(E.Punts.Count - 1)" value="@E.Primer" @oninput="e => Moure(int.Parse(e.Value!.ToString()!), null)" /></label>
+        <label>Final: km @Km(E.Ultim) <input type="range" min="0" max="@(E.Punts.Count - 1)" value="@E.Ultim" @oninput="e => Moure(null, int.Parse(e.Value!.ToString()!))" /></label>
+    </div>
+    <p>El camí fa <b>@(((E.Metres[E.Ultim] - E.Metres[E.Primer]) / 1000).ToString("N2")) km</b>.</p>
+    <div class="fila">
+        <label>Nom <input type="text" @bind="E.Nom" maxlength="200" required /></label>
+        <label class="curt" title="Quants metres se'n pot separar una ruta. Si el GPS falla en un barranc o un bosc, puja'l.">Marge (m) <input type="number" min="10" max="100" step="5" @bind="E.Marge" /></label>
+    </div>
+    @if (error != null)
+    {
+        <p class="avis" role="alert">@error</p>
+    }
+    <div class="accions">
+        <button class="boto principal" disabled="@enviant">@(enviant ? "Desant…" : "Desa el camí")</button>
+        <button type="button" class="enllac" @onclick="EnTancar">Cancel·la</button>
+    </div>
+</form>
+
+@code {
+    /// <summary>El que s'està retallant: una ruta sencera i quins punts en són l'inici i el final.</summary>
+    public sealed class Edicio
+    {
+        public Cami? Existent { get; init; }
+        public required List<Punt> Punts { get; init; }
+        public required double[] Metres { get; init; }
+        public string Nom { get; set; } = "";
+        public int Marge { get; set; } = 25;
+        public int Primer { get; set; }
+        public int Ultim { get; set; }
+    }
+
+    private const double Minim = 100;
+
+    [Parameter, EditorRequired] public required Edicio E { get; set; }
+    [Parameter, EditorRequired] public required Func<Task> EnDesar { get; set; }
+    [Parameter] public EventCallback EnMoure { get; set; }
+    [Parameter] public EventCallback EnTancar { get; set; }
+
+    private string? error;
+    private bool enviant;
+
+    private string Km(int i) => (E.Metres[i] / 1000).ToString("N2");
+
+    private Task Moure(int? primer, int? ultim)
+    {
+        if (primer is { } p) E.Primer = Math.Min(p, E.Ultim - 1);
+        if (ultim is { } u) E.Ultim = Math.Max(u, E.Primer + 1);
+        return EnMoure.InvokeAsync();
+    }
+
+    private async Task Enviar()
+    {
+        if (enviant) return;
+        error = string.IsNullOrWhiteSpace(E.Nom) ? "Posa-li un nom."
+            : E.Marge is < 10 or > 100 ? "El marge ha de ser entre 10 i 100 metres."
+            : E.Metres[E.Ultim] - E.Metres[E.Primer] < Minim ? $"El camí ha de fer com a mínim {Minim:N0} metres."
+            : null;
+        if (error != null) return;
+        enviant = true;
+        try { await EnDesar(); }
+        catch (NuvolException e) { error = e.Message; }
+        finally { enviant = false; }
+    }
+}

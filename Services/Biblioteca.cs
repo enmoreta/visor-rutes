@@ -85,6 +85,13 @@ public sealed class Biblioteca(Nuvol nuvol)
 
     public bool JaDesada(string empremta) => rutes.Any(r => r.Empremta == empremta);
 
+    /// <summary>La mateixa sortida: comença gairebé a la mateixa hora i fa una distància semblant.</summary>
+    public static bool Semblen(DateTime? data, double metres, Ruta altra) =>
+        data is { } a && altra.Data is { } b && Math.Abs((a - b).TotalMinutes) <= 3
+        && Math.Abs(metres - altra.Metres) <= 0.1 * Math.Max(metres, altra.Metres);
+
+    public Ruta? Semblant(DateTime? data, double metres) => rutes.FirstOrDefault(r => r.NuvolId != null && Semblen(data, metres, r));
+
     public void Treure(Ruta r) => rutes.RemoveAll(x => x.Id == r.Id);
 
     /// <summary>Treu de la llista les desades o les obertes. No esborra res de Supabase.</summary>
